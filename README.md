@@ -230,7 +230,7 @@ remain part of the tested binary rather than being hidden behind a runtime
 parameter. `tests/test_managedheap.cu` uses `HEAPARGS`/`CMH_TEST_*` compile
 definitions and `CMH_MIN_CHUNK_SIZE`; CMake supplies them for every target.
 
-There are 17 configurations and 23 tests per configuration (391 CTest cases), plus four managed-object tests and three alignment tests (398 total):
+There are 17 configurations and 23 tests per configuration (391 CTest cases), plus five managed-object tests and three alignment tests (399 total):
 
 * page sizes 4, 8, 16, 32, 64, and 128 KiB (with legal minimum chunks)
 * coalescing enabled and disabled
@@ -256,7 +256,7 @@ The tests cover:
   host/device growth, single large page-based allocations that span multiple
   growth quanta, and max-size failure
 * managed objects allocated with class-specific `new`/`delete` on host and
-  device, including host/device cross-deletion and arrays
+  device, including host/device cross-deletion, arrays, and `make_managed`
 * 32-byte chunk and page-based allocation alignment via `CMH_DATA_ALIGNMENT`
 
 The randomized churn test found a real page-reset race: a failed allocation
@@ -444,7 +444,29 @@ rejected. A derived destructor must be accessible (the example declares a
 public one). Allocation alignment follows the configured heap alignment
 (`CMH_DATA_ALIGNMENT`, default 16 bytes).
 
-The complete example is
+For host-side temporary objects, `make_managed()` constructs the object in the
+global managed heap and returns an owning `std::unique_ptr`:
+
+```cpp
+auto matrix = cu_managed::make_managed<Matrix>(64, 64);
+kernel<<<1, 1>>>(matrix.get());
+cudaDeviceSynchronize();  // matrix must outlive the kernel
+```
+
+`make_managed()` is host-only and requires `initHeap()`.
+
+A dedicated helper example is
+[`examples/cudamanagedheap_make_managed.cu`](examples/cudamanagedheap_make_managed.cu):
+
+```sh
+cmake --build --preset nvcc --target cudamanagedheap_make_managed
+./build/nvcc/cudamanagedheap_make_managed
+
+cmake --build --preset clang --target cudamanagedheap_make_managed
+./build/clang/cudamanagedheap_make_managed
+```
+
+The complete inheritance example is
 [`examples/cudamanagedheap_object.cu`](examples/cudamanagedheap_object.cu):
 
 ```sh

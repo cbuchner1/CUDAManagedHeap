@@ -4,7 +4,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <new>
+#include <utility>
 
 namespace cu_managed
 {
@@ -87,4 +89,49 @@ namespace cu_managed
     __host__ __device__ Object() {}
     __host__ __device__ ~Object() {}
   };
+
+  template<class T>
+  struct managed_deleter
+  {
+    __host__ void operator()(T* ptr) const noexcept
+    {
+      if(ptr == nullptr)
+        return;
+      ptr->~T();
+      if(hostHeap != nullptr)
+        hostHeap->dealloc(ptr);
+    }
+  };
+
+  /**
+   * Construct a host-visible object in the global managed heap. The returned
+   * unique_ptr owns the object and must outlive any asynchronous kernel that
+   * uses it. Device code cannot call this helper.
+   */
+  template<class T, class... Args>
+  __host__ std::unique_ptr<T, managed_deleter<T>> make_managed(Args&&... args)
+  {
+    static_assert(alignof(T) <= CMH_DATA_ALIGNMENT,
+                  "T requires more alignment than the managed heap provides");
+
+    if(sizeof(T) > static_cast<std::size_t>(UINT32_MAX))
+      throw std::bad_alloc();
+    if(hostHeap == nullptr)
+      throw std::bad_alloc();
+
+    void* memory = hostHeap->alloc(static_cast<uint32_t>(sizeof(T)));
+    if(memory == nullptr)
+      throw std::bad_alloc();
+
+    try
+    {
+      T* object = ::new(memory) T(std::forward<Args>(args)...);
+      return std::unique_ptr<T, managed_deleter<T>>(object);
+    }
+    catch(...)
+    {
+      hostHeap->dealloc(memory);
+      throw;
+    }
+  }
 }

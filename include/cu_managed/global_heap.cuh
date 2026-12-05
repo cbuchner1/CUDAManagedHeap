@@ -23,14 +23,14 @@ namespace cu_managed
   inline heap_t* hostHeap = nullptr;
   inline __device__ heap_t* deviceHeap = nullptr;
 
-  inline void initHeap(size_t memsize = 8U * 1024U * 1024U)
+  __host__ inline void initHeap(size_t memsize = 8U * 1024U * 1024U)
   {
     hostHeap = new heap_t(memsize);
     CUDA_CHECKED_CALL(cudaMemcpyToSymbol(
         deviceHeap, &hostHeap, sizeof(heap_t*), 0, cudaMemcpyHostToDevice));
   }
 
-  inline void destroyHeap()
+  __host__ inline void destroyHeap()
   {
     delete hostHeap;
     hostHeap = nullptr;

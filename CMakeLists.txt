@@ -198,6 +198,9 @@ cu_managed_heap(cudamanagedheap_newdelete)
 add_executable(cudamanagedheap_object examples/cudamanagedheap_object.cu)
 cu_managed_object(cudamanagedheap_object)
 
+add_executable(cudamanagedheap_make_managed examples/cudamanagedheap_make_managed.cu)
+cu_managed_object(cudamanagedheap_make_managed)
+
 add_executable(test_cudamanagedheap_object tests/test_object.cu)
 target_link_libraries(test_cudamanagedheap_object PRIVATE gtest_main Threads::Threads)
 cu_managed_object(test_cudamanagedheap_object)

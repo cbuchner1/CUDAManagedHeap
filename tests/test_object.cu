@@ -91,6 +91,17 @@ TEST_F(ManagedObjectTest, HostAllocationDeviceDelete)
   cudaFree(slot);
 }
 
+TEST_F(ManagedObjectTest, MakeManagedHelper)
+{
+  auto object = cu_managed::make_managed<TestObject>(23);
+  ASSERT_NE(object.get(), nullptr);
+  EXPECT_EQ(object->value, 23);
+
+  setObject<<<1, 1>>>(object.get(), 29);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+  EXPECT_EQ(object->value, 29);
+}
+
 TEST_F(ManagedObjectTest, ArrayAllocationAndDelete)
 {
   TestObject* objects = new TestObject[3];
