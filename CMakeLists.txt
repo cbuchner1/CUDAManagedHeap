@@ -107,3 +107,26 @@ add_executable(cudamanagedheap examples/cudamanagedheap.cu)
 target_include_directories(cudamanagedheap PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
+
+# Multi-TU example: device new/delete are redirected to one global managed
+# heap. RDC/device linking is mandatory. Kernels are launched through host
+# wrappers in their defining TUs because Clang's RDC path currently rejects
+# cross-TU <<<>>> kernel launches.
+add_executable(cudamanagedheap_newdelete
+    examples/cudamanagedheap_newdelete_a.cu
+    examples/cudamanagedheap_newdelete_b.cu
+    examples/cudamanagedheap_newdelete_main.cu
+)
+set_target_properties(cudamanagedheap_newdelete PROPERTIES
+    CUDA_SEPARABLE_COMPILATION ON
+)
+target_include_directories(cudamanagedheap_newdelete PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}
+)
+if(CMAKE_CUDA_COMPILER_ID STREQUAL "Clang")
+    target_compile_options(cudamanagedheap_newdelete PRIVATE
+        $<$<COMPILE_LANGUAGE:CUDA>:-Wno-inline-new-delete>)
+elseif(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
+    target_compile_options(cudamanagedheap_newdelete PRIVATE
+        $<$<COMPILE_LANGUAGE:CUDA>:-diag-suppress=2620>)
+endif()
