@@ -984,6 +984,16 @@ namespace GPUTools
   template<uint pagesize, uint accessblocks, uint regionsize, uint wastefactor,  bool use_coalescing, bool resetfreedpages>
   __host__ ManagedHeap<pagesize,accessblocks,regionsize,wastefactor,use_coalescing,resetfreedpages>::ManagedHeap(size_t memsize)
   {
+    // The pool must yield at least one metadata region and at least one page
+    // per access block. memsize is a runtime value, so this cannot be a
+    // static_assert.
+    const size_t numregions =
+        memsize / (static_cast<size_t>(regionsize) * (sizeof(PTE) + pagesize) + sizeof(uint));
+    const size_t numpages = numregions * regionsize;
+    if(numregions == 0 || numpages < accessblocks)
+      throw CUDA::error("ManagedHeap: memsize is too small; it does not yield "
+                        "a region with at least accessblocks pages");
+
     void* pool;
     CUDA_CHECKED_CALL(cudaMallocManaged(&pool, memsize));
     initHeapKernel<<<1,256>>>(this, pool, memsize);
