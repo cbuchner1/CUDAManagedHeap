@@ -5,11 +5,11 @@
 //set the template arguments using HEAPARGS
 // pagesize ... bytes per page
 // accessblocks ... number of superblocks
-// regionsize ... number of regions for meta data structure
+// regionsize ... number of pages per metadata region
 // wastefactor ... how much memory can be wasted per alloc (multiplicative factor)
 // use_coalescing ... combine memory requests within each warp
 // resetfreedpages ... allow pages to be reused with a different size
-#define HEAPARGS 65536, 8, 16, 2, true, true
+#define HEAPARGS 16384, 8, 16, 2, true, true
 #define _DEBUG 1 // makes CUDA_CHECKED_CALL throw
 #include "examples/cudamanagedheap.cuh"
 

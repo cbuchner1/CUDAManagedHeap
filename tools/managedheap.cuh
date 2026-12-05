@@ -38,7 +38,7 @@
 
 namespace GPUTools
 {
-  template<uint pagesize = 65536, uint accessblocks = 8, uint regionsize = 16, uint wastefactor = 2, bool use_coalescing = true, bool resetfreedpages = false>
+  template<uint pagesize = 16384, uint accessblocks = 8, uint regionsize = 16, uint wastefactor = 2, bool use_coalescing = true, bool resetfreedpages = false>
   class ManagedHeap
   {
   public:
