@@ -357,7 +357,7 @@ namespace GPUTools
       uint pagesperblock = _numpages/accessblocks;
       uint reloff = warpSize*bytes / pagesize;
       uint startpage = (bytes*hashingK + hashingDistMP*smid() + (hashingDistWP+hashingDistWPRel*reloff)*warpid() ) % pagesperblock;
-      uint maxchunksize = std::min(pagesize,wastefactor*bytes);
+      uint maxchunksize = std::min(pagesize,std::max(wastefactor*bytes, minChunkSize1));
       uint startblock = SWatomicLoad(&_firstfreeblock);
       uint ptetry = startpage + startblock*pagesperblock;
       uint checklevel = regionsize*3/4;
@@ -892,7 +892,7 @@ namespace GPUTools
       unsigned slotcount = 0;
       if(slotSize < pagesize){ // multiple slots per page
         for(uint32_t currentpage = gid; currentpage < _numpages; currentpage += stride){
-          uint32_t maxchunksize = std::min(pagesize, wastefactor*(uint32_t)slotSize);
+          uint32_t maxchunksize = std::min(pagesize, std::max(minChunkSize1, wastefactor*(uint32_t)slotSize));
           uint32_t region = currentpage/regionsize;
           uint32_t regionfilllevel = SWatomicLoad(_regions + region);
 
