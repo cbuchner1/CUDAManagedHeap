@@ -438,6 +438,47 @@ namespace GPUTools
     }
 
     /**
+     * Format a previously unused page and allocate its first chunk while the
+     * count lock is still held. This prevents publishing a page with
+     * chunksize set but count zero, which would be indistinguishable from a
+     * safely empty page to concurrent allocators.
+     */
+    __host__ __device__ inline void* formatPageAndAllocate(uint page, uint chunksize)
+    {
+      _page[page].init();
+      void* chunk_ptr = 0;
+      if(chunksize <= HierarchyThreshold)
+      {
+        uint segmentsize = chunksize*32 + sizeof(uint);
+        uint fullsegments = pagesize / segmentsize;
+        uint additional_chunks =
+            std::max(0,(int)(pagesize - fullsegments*segmentsize) - (int)sizeof(uint))/chunksize;
+        chunk_ptr = addChunkHierarchy(chunksize, fullsegments, additional_chunks, page);
+      }
+      else
+      {
+        uint chunksinpage = std::min(pagesize / chunksize, 32u);
+        chunk_ptr = addChunkNoHierarchy(chunksize, page, chunksinpage);
+      }
+
+      if(chunk_ptr != 0)
+      {
+        SWatomicExch((uint*)&_ptes[page].chunksize, chunksize);
+        SWthreadfence_system();
+        SWatomicExch((uint*)&_ptes[page].count, 1u);
+        return chunk_ptr;
+      }
+
+      // Leave a truly empty page if formatting a fresh page failed.
+      _page[page].init();
+      SWatomicExch((uint*)&_ptes[page].bitmask, 0u);
+      SWatomicExch((uint*)&_ptes[page].chunksize, 0u);
+      SWthreadfence_system();
+      SWatomicExch((uint*)&_ptes[page].count, 0u);
+      return 0;
+    }
+
+    /**
      * Number of contiguous pages whose PTE/region metadata is initialized.
      */
     __host__ __device__ inline uint activePages() const
@@ -542,8 +583,9 @@ namespace GPUTools
                         SWatomicLoad((uint*)&_ptes[ptetry].count) == 0u)
                 {
                   // Reserve the page with the count lock, initialize its mask
-                  // area only now, then publish the chunksize. Page data/masks
-                  // are not touched for never-used pages during heap init.
+                  // area, and allocate the first chunk before publishing it as
+                  // an active page. This avoids an empty-but-formatted page
+                  // state that is ambiguous with a safely reusable page.
                   uint oldcount = SWatomicCAS((uint*)&_ptes[ptetry].count, 0u, pagesize);
                   if(oldcount == 0u)
                   {
@@ -551,15 +593,12 @@ namespace GPUTools
                     uint check = SWatomicLoad((uint*)&_ptes[ptetry].chunksize);
                     if(check == 0u)
                     {
-                      _page[ptetry].init();
-                      SWatomicExch((uint*)&_ptes[ptetry].chunksize, new_chunksize);
-                      SWthreadfence_system();
-                    }
-                    SWatomicSub((uint*)&_ptes[ptetry].count, pagesize);
-                    if(check == 0u)
-                    {
-                      void * res = tryUsePage(ptetry, new_chunksize);
+                      void * res = formatPageAndAllocate(ptetry, new_chunksize);
                       if(res != 0)  return res;
+                    }
+                    else
+                    {
+                      SWatomicSub((uint*)&_ptes[ptetry].count, pagesize);
                     }
                   }
                 }
