@@ -4,8 +4,8 @@ This document records the main structural, concurrency, performance, and API
 weaknesses of CUDAManagedHeap as it is currently implemented. It is meant as a
 review checklist and a guide for future changes, not as a claim that the tested
 paths are incorrect. The current suite covers 17 heap configurations and 23
-tests per configuration (391 CTest cases), plus four managed-object tests
-(395 total) on a single Titan V.
+tests per configuration (391 CTest cases), plus four managed-object tests and
+three alignment tests (398 total) on a single Titan V.
 
 ## Summary
 
@@ -248,7 +248,7 @@ managed pages according to its own heuristics.
 
 ## 9. Test coverage gaps
 
-The 395-case suite is strong for one GPU and several heap geometries, but it
+The 398-case suite is strong for one GPU and several heap geometries, but it
 does not yet cover:
 
 - physical lazy backing (host RSS/device residency measurements);

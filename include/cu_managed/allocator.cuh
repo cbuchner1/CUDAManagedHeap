@@ -45,6 +45,12 @@
 #define CMH_MIN_CHUNK_SIZE 0x10
 #endif
 
+// Minimum allocation/page alignment. Must be a power of two, and
+// CMH_MIN_CHUNK_SIZE must be a multiple of it.
+#ifndef CMH_DATA_ALIGNMENT
+#define CMH_DATA_ALIGNMENT 0x10
+#endif
+
 namespace GPUTools
 {
   template<uint pagesize = 16384, uint accessblocks = 8, uint regionsize = 16, uint wastefactor = 2, bool use_coalescing = true, bool resetfreedpages = false>
@@ -138,7 +144,7 @@ namespace GPUTools
 #endif
     static constexpr uint minChunkSize0 = pagesize/(32*32);
     static constexpr uint minChunkSize1 = CMH_MIN_CHUNK_SIZE; // configured minimum; see README.md
-    static constexpr uint dataAlignment = 0x10; //needs to be power of two!
+    static constexpr uint dataAlignment = CMH_DATA_ALIGNMENT; // must be a power of two
     static constexpr uint HierarchyThreshold =  (pagesize - 2*sizeof(uint))/33;
 
     // The page usage table has a 32-bit segment bitmask and each segment has a

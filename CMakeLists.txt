@@ -205,3 +205,15 @@ gtest_discover_tests(test_cudamanagedheap_object
     TEST_PREFIX "test_cudamanagedheap_object."
     PROPERTIES RESOURCE_LOCK gpu RUN_SERIAL TRUE
     DISCOVERY_MODE PRE_TEST)
+
+# Verify that CMH_DATA_ALIGNMENT controls both chunk and page-based addresses.
+add_executable(test_managedheap_alignment tests/test_alignment.cu)
+target_link_libraries(test_managedheap_alignment PRIVATE
+    gtest_main Threads::Threads cu_managed::allocator)
+target_compile_definitions(test_managedheap_alignment PRIVATE
+    CMH_DATA_ALIGNMENT=0x20
+    CMH_MIN_CHUNK_SIZE=0x20)
+gtest_discover_tests(test_managedheap_alignment
+    TEST_PREFIX "test_managedheap_alignment."
+    PROPERTIES RESOURCE_LOCK gpu RUN_SERIAL TRUE
+    DISCOVERY_MODE PRE_TEST)

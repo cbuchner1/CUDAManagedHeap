@@ -18,8 +18,9 @@ namespace cu_managed
    * virtual destructor in the derived hierarchy if polymorphic deletion is
    * required).
    *
-   * The allocator supports alignments up to 16 bytes. Over-aligned derived
-   * types are not supported by these operators.
+   * Allocation alignment follows the heap's configured CMH_DATA_ALIGNMENT
+   * (16 bytes by default). Derived types requiring stronger alignment than the
+   * configured heap alignment are not supported by these operators.
    *
    * The global heap must be initialized with cu_managed::initHeap() before
    * constructing either host or device objects. Device-side construction

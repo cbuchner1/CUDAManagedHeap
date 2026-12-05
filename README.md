@@ -43,10 +43,23 @@ segment bitmask, and each segment has a 32-bit chunk bitmask. Consequently a pag
 supports at most **32 segments** and **1024 chunks**, and the page size is tied to
 the configured minimum chunk size (`minChunkSize1` in `include/cu_managed/allocator.cuh`).
 
+`CMH_DATA_ALIGNMENT` controls the minimum alignment of chunks and page-based
+allocations. Its default is `0x10` (16 bytes). It must be a power of two, and
+`CMH_MIN_CHUNK_SIZE` must be a multiple of it. Set it to `0x20` for AVX2 or
+`0x40` for AVX-512, together with a matching minimum chunk size:
+
+```cpp
+#define CMH_DATA_ALIGNMENT 0x40
+#define CMH_MIN_CHUNK_SIZE 0x40
+```
+
+All translation units must use the same value. Larger alignment increases the
+minimum allocation granularity and internal fragmentation.
+
 The following conditions are checked at compile time:
 
 ```cpp
-minChunkSize1 >= dataAlignment                 // 16 bytes
+minChunkSize1 >= dataAlignment                 // CMH_DATA_ALIGNMENT, default 16 B
 minChunkSize1 % dataAlignment == 0
 pagesize % dataAlignment == 0
 pagesize >= minChunkSize1
@@ -217,7 +230,7 @@ remain part of the tested binary rather than being hidden behind a runtime
 parameter. `tests/test_managedheap.cu` uses `HEAPARGS`/`CMH_TEST_*` compile
 definitions and `CMH_MIN_CHUNK_SIZE`; CMake supplies them for every target.
 
-There are 17 configurations and 23 tests per configuration (391 CTest cases), plus four managed-object tests (395 total):
+There are 17 configurations and 23 tests per configuration (391 CTest cases), plus four managed-object tests and three alignment tests (398 total):
 
 * page sizes 4, 8, 16, 32, 64, and 128 KiB (with legal minimum chunks)
 * coalescing enabled and disabled
@@ -244,6 +257,7 @@ The tests cover:
   growth quanta, and max-size failure
 * managed objects allocated with class-specific `new`/`delete` on host and
   device, including host/device cross-deletion and arrays
+* 32-byte chunk and page-based allocation alignment via `CMH_DATA_ALIGNMENT`
 
 The randomized churn test found a real page-reset race: a failed allocation
 probe could keep the page count above zero while the last chunk was freed, and a
@@ -420,8 +434,8 @@ cu_managed_object(my_app)
 
 The helper enables RDC/device linking and the Clang offload tool check. The
 Object base does not install global device `new`/`delete`; only derived
-class-specific allocation is redirected. The allocator currently guarantees
-16-byte alignment.
+class-specific allocation is redirected. The allocator uses the configured heap alignment
+(`CMH_DATA_ALIGNMENT`, default 16 bytes).
 
 The complete example is
 [`examples/cudamanagedheap_object.cu`](examples/cudamanagedheap_object.cu):
