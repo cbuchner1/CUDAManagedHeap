@@ -74,9 +74,11 @@ namespace GPUTools
     }
 
     /**
-     * Host side constructor taking a memory heap size argument.
+     * Host side constructor.
+     * @param memsize number of usable bytes initially activated
+     * @param maxmemsize upper bound of the managed arena; 0 means memsize
      */
-    __host__ ManagedHeap(size_t memsize = 8*1024U*1024U);
+    __host__ ManagedHeap(size_t memsize = 8*1024U*1024U, size_t maxmemsize = 0);
 
     /**
      * Host side destructor that also cleans up the allocated memory.
@@ -118,6 +120,12 @@ namespace GPUTools
      * @param mem pointer to the memory region to free
      */
     __host__ __device__ void dealloc(void* mem);
+
+    /**
+     * grow activates the next contiguous arena quantum on the host.
+     * Device allocations grow automatically when they run out of space.
+     */
+    __host__ bool grow();
 
   private:
 
@@ -217,7 +225,14 @@ namespace GPUTools
     PTE* _ptes;
     uint* _regions;
     PAGE* _page;
+    // Pages [0, _numpages) have initialized PTE/region metadata and are
+    // usable. Pages [_numpages, _maxpages) are reserved virtual address space
+    // but have neither metadata nor page-data masks initialized. Growth is
+    // contiguous, so the high-water mark is the complete initialized-page map.
     uint _numpages;
+    uint _maxpages;
+    uint _growthpages;
+    uint _growlock;
     size_t _memsize;
     uint _pagebasedMutex;
     uint _firstFreePageBased;
@@ -416,13 +431,58 @@ namespace GPUTools
     }
 
     /**
+     * Number of contiguous pages whose PTE/region metadata is initialized.
+     */
+    __host__ __device__ inline uint activePages() const
+    {
+      return SWatomicLoad((uint*)&_numpages);
+    }
+
+    /**
+     * Activate the next reserved page quantum. PTE/region metadata is
+     * initialized, but page data and page mask areas are deliberately not
+     * touched; PAGE::init() runs when a page is first used for chunked
+     * allocation.
+     */
+    __host__ __device__ bool growArena()
+    {
+      if(activePages() >= _maxpages)
+        return false;
+      if(SWatomicCAS((uint*)&_growlock, 0u, 1u) != 0u)
+        return false;
+      uint start = SWatomicLoad((uint*)&_numpages);
+      if(start >= _maxpages)
+      {
+        SWatomicExch((uint*)&_growlock, 0u);
+        return false;
+      }
+      uint quantum = _growthpages != 0 ? _growthpages : regionsize;
+      uint end = std::min(start + quantum, _maxpages);
+      if(end <= start)
+      {
+        SWatomicExch((uint*)&_growlock, 0u);
+        return false;
+      }
+      for(uint p = start; p < end; ++p)
+        _ptes[p].init();
+      for(uint r = start/regionsize; r < end/regionsize; ++r)
+        _regions[r] = 0;
+      __threadfence_system();
+      SWatomicExch((uint*)&_numpages, end);
+      SWatomicMax((uint*)&_firstFreePageBased, end - 1);
+      SWatomicExch((uint*)&_growlock, 0u);
+      return true;
+    }
+
+    /**
      * allocChunked tries to allocate the demanded number of bytes on one of the pages
      * @param bytes the number of bytes to allocate
      * @return pointer to a free chunk on a page, 0 if we were unable to obtain a free chunk
      */
     __host__ __device__ void* allocChunked(uint bytes)
     {
-      uint pagesperblock = _numpages/accessblocks;
+      uint pagesperblock = _maxpages/accessblocks;
+      uint active = activePages();
       uint reloff = warpSize*bytes / pagesize;
       uint startpage = (bytes*hashingK + hashingDistMP*smid() + (hashingDistWP+hashingDistWPRel*reloff)*warpid() ) % pagesperblock;
       uint maxchunksize = std::min(pagesize,std::max(wastefactor*bytes, minChunkSize1));
@@ -433,16 +493,18 @@ namespace GPUTools
       {
         for(uint b = startblock; b < accessblocks; ++b)
         {
-          while(ptetry < (b+1)*pagesperblock)
+          uint blockend = std::min((b+1)*pagesperblock, active);
+          while(ptetry < blockend)
           {
             uint region = ptetry/regionsize;
             uint regionfilllevel = SWatomicLoad(_regions + region);
             if(regionfilllevel < checklevel )
             {
-              for( ; ptetry < (region+1)*regionsize; ++ptetry)
+              uint regionend = std::min((region+1)*regionsize, active);
+              for( ; ptetry < regionend; ++ptetry)
               {
                 uint chunksize = SWatomicLoad((uint*)&_ptes[ptetry].chunksize);
-                if(chunksize >= bytes && chunksize <= maxchunksize)
+                if(chunksize >= bytes && chunksize <= maxchunksize && chunksize < pagesize)
                 {
                   void * res = tryUsePage(ptetry, chunksize);
                   if(res != 0)  return res;
@@ -450,20 +512,26 @@ namespace GPUTools
                 else if(chunksize == 0 &&
                         SWatomicLoad((uint*)&_ptes[ptetry].count) == 0u)
                 {
-                  //lets open up a new page
-                  //it is already padded
-                  uint new_chunksize = std::max(bytes,minChunkSize1);
-                  uint beforechunksize = SWatomicCAS((uint*)&_ptes[ptetry].chunksize, 0u, new_chunksize);
-                  if(beforechunksize == 0)
+                  // Reserve the page with the count lock, initialize its mask
+                  // area only now, then publish the chunksize. Page data/masks
+                  // are not touched for never-used pages during heap init.
+                  uint oldcount = SWatomicCAS((uint*)&_ptes[ptetry].count, 0u, pagesize);
+                  if(oldcount == 0u)
                   {
-                    void * res = tryUsePage(ptetry, new_chunksize);
-                    if(res != 0)  return res;
-                  }
-                  else if(beforechunksize >= bytes &&  beforechunksize <= maxchunksize)
-                  {
-                    //someone else aquired the page, but we can also use it
-                    void * res = tryUsePage(ptetry, beforechunksize);
-                    if(res != 0)  return res;
+                    uint new_chunksize = std::max(bytes,minChunkSize1);
+                    uint check = SWatomicLoad((uint*)&_ptes[ptetry].chunksize);
+                    if(check == 0u)
+                    {
+                      _page[ptetry].init();
+                      SWatomicExch((uint*)&_ptes[ptetry].chunksize, new_chunksize);
+                      __threadfence_system();
+                    }
+                    SWatomicSub((uint*)&_ptes[ptetry].count, pagesize);
+                    if(check == 0u)
+                    {
+                      void * res = tryUsePage(ptetry, new_chunksize);
+                      if(res != 0)  return res;
+                    }
                   }
                 }
               }
@@ -535,7 +603,7 @@ namespace GPUTools
       {
         uint region = page / regionsize;
         SWatomicExch(_regions + region, 0u);
-        uint block = region * regionsize * accessblocks / _numpages ;
+        uint block = region * regionsize * accessblocks / _maxpages ;
         if(warpid() + laneid() == 0)
           SWatomicMin((uint*)&_firstfreeblock, block);
       }
@@ -553,17 +621,33 @@ namespace GPUTools
       int abortPage = -1;
       for(uint trypage = startpage; trypage < startpage + pages; ++trypage)
       {
+        // Use the count field as a short page-format lock so a concurrent
+        // chunk formatter cannot initialize/use the same page.
+        uint oldcount = SWatomicCAS((uint*)&_ptes[trypage].count, 0u, pagesize);
+        if(oldcount != 0)
+        {
+          abortPage = trypage;
+          break;
+        }
         uint old = SWatomicCAS((uint*)&_ptes[trypage].chunksize, 0u, bytes);
         if(old != 0)
         {
+          SWatomicSub((uint*)&_ptes[trypage].count, pagesize);
           abortPage = trypage;
           break;
         }
       }
       if(abortPage == -1)
+      {
+        for(uint trypage = startpage; trypage < startpage + pages; ++trypage)
+          SWatomicSub((uint*)&_ptes[trypage].count, pagesize);
         return true;
+      }
       for(uint trypage = startpage; trypage < abortPage; ++trypage)
+      {
         SWatomicCAS((uint*)&_ptes[trypage].chunksize, bytes, 0u);
+        SWatomicSub((uint*)&_ptes[trypage].count, pagesize);
+      }
       return false;
     }
 
@@ -616,11 +700,14 @@ namespace GPUTools
       //acquire mutex
       while(SWatomicExch(&_pagebasedMutex,1u) != 0);
       //search for free spot from the back
+      uint active = activePages();
       uint spage = SWatomicLoad(&_firstFreePageBased);
+      if(spage >= active)
+        spage = active - 1;
       void* res = allocPageBasedSingleRegion(spage, 0, bytes);
       if(res == 0)
         //also check the rest of the pages
-          res = allocPageBasedSingleRegion(_numpages, spage, bytes);
+          res = allocPageBasedSingleRegion(active - 1, spage, bytes);
 
       //free mutex
       SWatomicExch(&_pagebasedMutex,0u);
@@ -671,12 +758,29 @@ namespace GPUTools
         return 0;
       //take care of padding
       bytes = (bytes + dataAlignment - 1) & ~(dataAlignment-1);
-      if(bytes < pagesize)
-        //chunk based
-        return allocChunked(bytes);
-      else
-        //allocate a range of pages
-        return allocPageBased(bytes);
+      void* res = (bytes < pagesize) ? allocChunked(bytes) : allocPageBased(bytes);
+      if(res != 0)
+        return res;
+
+      // Grow the already-reserved arena and retry once. Concurrent growers may
+      // publish a larger active range, so retry whenever the high-water mark
+      // changed even if this thread did not win the grow lock.
+      for(uint attempt = 0; attempt < 8; ++attempt)
+      {
+        uint before = activePages();
+        bool grew = growArena();
+        uint after = activePages();
+        res = (bytes < pagesize) ? allocChunked(bytes) : allocPageBased(bytes);
+        if(res != 0)
+          return res;
+        if(!grew && after == before)
+        {
+          if(after >= _maxpages)
+            break;
+          // Another thread is growing the arena; retry briefly.
+        }
+      }
+      return 0;
     }
 
     /**
@@ -822,10 +926,11 @@ namespace GPUTools
      * init inits the heap data structures
      * the init method must be called before the heap can be used. the method can be called
      * with an arbitrary number of threads, which will increase the inits efficiency
-     * @param memory pointer to the memory used for the heap
-     * @param memsize size of the memory in bytes
+     * @param memory pointer to the managed arena
+     * @param memsize number of usable bytes initially activated
+     * @param maxmemsize upper bound of the managed arena
      */
-    __device__ void init(void* memory, size_t memsize)
+    __device__ void init(void* memory, size_t memsize, size_t maxmemsize)
     {
       uint linid = threadIdx.x + blockDim.x*(threadIdx.y + threadIdx.z*blockDim.y);
       uint threads = blockDim.x*blockDim.y*blockDim.z;
@@ -833,8 +938,14 @@ namespace GPUTools
       uint blocks =  gridDim.x*gridDim.y*gridDim.z;
       linid = linid + linblockid*threads;
 
-      uint numregions = ((unsigned long long)memsize)/( ((unsigned long long)regionsize)*(sizeof(PTE)+pagesize)+sizeof(uint));
-      uint numpages = numregions*regionsize;
+      const unsigned long long bytesperregion =
+          static_cast<unsigned long long>(regionsize) * (sizeof(PTE) + pagesize) + sizeof(uint);
+      uint maxregions = static_cast<uint>(static_cast<unsigned long long>(maxmemsize) / bytesperregion);
+      uint maxpages = maxregions * regionsize;
+      uint initialregions = static_cast<uint>(static_cast<unsigned long long>(memsize) / bytesperregion);
+      initialregions = std::min(initialregions, maxregions);
+      uint initialpages = std::min(initialregions * regionsize, maxpages);
+
       PAGE* page = (PAGE*)(memory);
       //sec check for alignment
       PointerEquivalent alignmentstatus = ((PointerEquivalent)page) & (dataAlignment -1);
@@ -843,45 +954,50 @@ namespace GPUTools
         page =(PAGE*)(((PointerEquivalent)page) + dataAlignment - alignmentstatus);
         if(linid == 0) printf("Heap Warning: memory to use not 16 byte aligned...\n");
       }
-      PTE* ptes = (PTE*)(page + numpages);
-      uint* regions = (uint*)(ptes + numpages);
+      PTE* ptes = (PTE*)(page + maxpages);
+      uint* regions = (uint*)(ptes + maxpages);
       //sec check for mem size
-      if( (void*)(regions + numregions) > (((char*)memory) + memsize) )
+      while(maxregions > 0 &&
+            (void*)(regions + maxregions) > (((char*)memory) + maxmemsize))
       {
-        --numregions;
-        numpages = std::min(numregions*regionsize,numpages);
+        --maxregions;
+        maxpages = maxregions * regionsize;
+        initialregions = std::min(initialregions, maxregions);
+        initialpages = std::min(initialpages, maxpages);
+        ptes = (PTE*)(page + maxpages);
+        regions = (uint*)(ptes + maxpages);
         if(linid == 0) printf("Heap Warning: needed to reduce number of regions to stay within memory limit\n");
       }
-      //if(linid == 0) printf("Heap info: wasting %d bytes\n",(((POINTEREQUIVALENT)memory) + memsize) - (POINTEREQUIVALENT)(regions + numregions));
+      //if(linid == 0) printf("Heap info: wasting %d bytes\n",(((POINTEREQUIVALENT)memory) + maxmemsize) - (POINTEREQUIVALENT)(regions + maxregions));
 
       threads = threads*blocks;
 
-      for(uint i = linid; i < numpages; i+= threads)
-      {
+      // Only metadata for the initially active pages is initialized. Page data
+      // and the hierarchy mask area stay untouched until first use.
+      for(uint i = linid; i < initialpages; i+= threads)
         ptes[i].init();
-        page[i].init();
-      }
-      for(uint i = linid; i < numregions; i+= threads)
+      for(uint i = linid; i < initialregions; i+= threads)
         regions[i] = 0;
 
       if(linid == 0)
       {
-        _memsize = memsize;
-        _numpages = numpages;
+        _memsize = maxmemsize;
+        _numpages = initialpages;
+        _maxpages = maxpages;
+        _growthpages = initialpages;
+        _growlock = 0;
         _ptes = ptes;
         _page = page;
-        _regions =  regions;
+        _regions = regions;
         _firstfreeblock = 0;
         _pagebasedMutex = 0;
-        _firstFreePageBased = numpages-1;
+        _firstFreePageBased = initialpages-1;
         _pool = memory;
 
-        if( (char*) (_page+numpages) > (char*)(memory) + memsize)
-          printf("error in heap alloc: numpages too high\n");
+        if( (char*) (_page+maxpages) > (char*)(memory) + maxmemsize)
+          printf("error in heap alloc: maxpages too high\n");
       }
-
     }
-
 
     /** counts how many elements of a size fit inside a given page
      *
@@ -947,8 +1063,9 @@ namespace GPUTools
     __device__ unsigned getAvailableSlotsDeviceFunction(size_t slotSize, int gid, int stride)
     {
       unsigned slotcount = 0;
+      uint active = activePages();
       if(slotSize < pagesize){ // multiple slots per page
-        for(uint32_t currentpage = gid; currentpage < _numpages; currentpage += stride){
+        for(uint32_t currentpage = gid; currentpage < active; currentpage += stride){
           uint32_t maxchunksize = std::min(pagesize, std::max(minChunkSize1, wastefactor*(uint32_t)slotSize));
           uint32_t region = currentpage/regionsize;
           uint32_t regionfilllevel = SWatomicLoad(_regions + region);
@@ -967,7 +1084,7 @@ namespace GPUTools
         if(gid > 0) return 0; //do this serially
         uint32_t pagestoalloc = divup((uint32_t)slotSize, pagesize);
         uint32_t freecount = 0;
-        for(uint32_t currentpage = _numpages; currentpage > 0;){ //this already includes all superblocks
+        for(uint32_t currentpage = active; currentpage > 0;){ //this already includes all superblocks
           --currentpage;
           if(SWatomicLoad((uint*)&_ptes[currentpage].chunksize) == 0){
             if(++freecount == pagestoalloc){
@@ -991,7 +1108,8 @@ namespace GPUTools
     __device__ size_t getAvailableBytesDeviceFunction(int gid, int stride)
     {
       size_t bytecount = 0;
-      for(uint32_t currentpage = gid; currentpage < _numpages; currentpage += stride){
+      uint active = activePages();
+      for(uint32_t currentpage = gid; currentpage < active; currentpage += stride){
         uint32_t chunksize = SWatomicLoad((uint*)&_ptes[currentpage].chunksize);
         if(chunksize == 0){
           bytecount += pagesize;
@@ -1007,28 +1125,45 @@ namespace GPUTools
    * global init heap method
    */
   template<uint pagesize, uint accessblocks, uint regionsize, uint wastefactor,  bool use_coalescing, bool resetfreedpages>
-  __global__ void initHeapKernel(ManagedHeap<pagesize, accessblocks, regionsize, wastefactor, use_coalescing, resetfreedpages>* heap, void* heapmem, size_t memsize)
+  __global__ void initHeapKernel(ManagedHeap<pagesize, accessblocks, regionsize, wastefactor, use_coalescing, resetfreedpages>* heap, void* heapmem, size_t memsize, size_t maxmemsize)
   {
-    heap->init(heapmem, memsize);
+    heap->init(heapmem, memsize, maxmemsize);
   }
 
   template<uint pagesize, uint accessblocks, uint regionsize, uint wastefactor,  bool use_coalescing, bool resetfreedpages>
-  __host__ ManagedHeap<pagesize,accessblocks,regionsize,wastefactor,use_coalescing,resetfreedpages>::ManagedHeap(size_t memsize)
+  __host__ ManagedHeap<pagesize,accessblocks,regionsize,wastefactor,use_coalescing,resetfreedpages>::ManagedHeap(size_t memsize, size_t maxmemsize)
   {
-    // The pool must yield at least one metadata region and at least one page
-    // per access block. memsize is a runtime value, so this cannot be a
+    if(maxmemsize == 0)
+      maxmemsize = memsize;
+    if(maxmemsize < memsize)
+      throw CUDA::error("ManagedHeap: maxmemsize must be at least memsize");
+
+    // Both sizes must yield at least one metadata region and at least one page
+    // per access block. They are runtime values, so this cannot be a
     // static_assert.
-    const size_t numregions =
-        memsize / (static_cast<size_t>(regionsize) * (sizeof(PTE) + pagesize) + sizeof(uint));
-    const size_t numpages = numregions * regionsize;
-    if(numregions == 0 || numpages < accessblocks)
+    const size_t bytesperregion =
+        static_cast<size_t>(regionsize) * (sizeof(PTE) + pagesize) + sizeof(uint);
+    const size_t maxregions = maxmemsize / bytesperregion;
+    const size_t maxpages = maxregions * regionsize;
+    if(maxregions == 0 || maxpages < accessblocks)
+      throw CUDA::error("ManagedHeap: maxmemsize is too small; it does not "
+                        "yield a region with at least accessblocks pages");
+    const size_t initialregions = memsize / bytesperregion;
+    const size_t initialpages = std::min(initialregions * regionsize, maxpages);
+    if(initialregions == 0 || initialpages < accessblocks)
       throw CUDA::error("ManagedHeap: memsize is too small; it does not yield "
                         "a region with at least accessblocks pages");
 
     void* pool;
-    CUDA_CHECKED_CALL(cudaMallocManaged(&pool, memsize));
-    initHeapKernel<<<1,256>>>(this, pool, memsize);
+    CUDA_CHECKED_CALL(cudaMallocManaged(&pool, maxmemsize));
+    initHeapKernel<<<1,256>>>(this, pool, memsize, maxmemsize);
     CUDA_CHECKED_CALL(cudaDeviceSynchronize());
+  }
+
+  template<uint pagesize, uint accessblocks, uint regionsize, uint wastefactor,  bool use_coalescing, bool resetfreedpages>
+  __host__ bool ManagedHeap<pagesize,accessblocks,regionsize,wastefactor,use_coalescing,resetfreedpages>::grow()
+  {
+    return growArena();
   }
 
   template<uint pagesize, uint accessblocks, uint regionsize, uint wastefactor,  bool use_coalescing, bool resetfreedpages>
