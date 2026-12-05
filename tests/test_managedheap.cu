@@ -1,10 +1,16 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <limits>
 #include <random>
+#include <sched.h>
 #include <thread>
 #include <unordered_set>
 #include <vector>
@@ -108,6 +114,56 @@ namespace {
 __host__ __device__ inline uint8_t testPattern(uint32_t id, uint32_t i, uint32_t tag)
 {
     return static_cast<uint8_t>((id * 131u + i * 17u + tag * 29u) ^ 0xA5u);
+}
+
+// Number of CPUs available to this process. sched_getaffinity honors cpusets
+// and taskset, unlike std::thread::hardware_concurrency().
+int available_cpu_count()
+{
+#if defined(__linux__)
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    if (sched_getaffinity(0, sizeof(set), &set) == 0)
+    {
+        int count = 0;
+        for (int i = 0; i < CPU_SETSIZE; ++i)
+            if (CPU_ISSET(i, &set))
+                ++count;
+        if (count > 0)
+            return count;
+    }
+#endif
+    const unsigned hw = std::thread::hardware_concurrency();
+    return hw == 0 ? 1 : static_cast<int>(hw);
+}
+
+// Total CPU threads a test may use, including its main thread. The default is
+// the active affinity mask; CMH_TEST_CPU_THREADS can request a smaller number.
+int test_cpu_threads()
+{
+    const int available = available_cpu_count();
+    int requested = available;
+    if (const char* env = std::getenv("CMH_TEST_CPU_THREADS"))
+    {
+        char* end = nullptr;
+        const long value = std::strtol(env, &end, 10);
+        if (end != env && end != nullptr && *end == '\0' && value >= 1)
+            requested = static_cast<int>(std::min<long>(value, available));
+    }
+    return std::max(1, requested);
+}
+
+template <typename Fn>
+void run_on_cpu_threads(int threads, Fn&& fn)
+{
+    threads = std::max(1, threads);
+    std::vector<std::thread> helpers;
+    helpers.reserve(static_cast<size_t>(threads - 1));
+    for (int i = 0; i < threads - 1; ++i)
+        helpers.emplace_back([&fn, i]() { fn(i); });
+    fn(threads - 1);
+    for (auto& helper : helpers)
+        helper.join();
 }
 
 __global__ void TestAllocFillKernel(char** ptrs, const uint32_t* sizes, uint32_t n, uint32_t tag)
@@ -448,6 +504,18 @@ TEST_F(ManagedHeapTest, AvailableBytesAndSlots)
     EXPECT_EQ(page_slots_before, page_slots_after + 1);
     theHeap_ph->dealloc(p);
     expectPoolRestored(initial);
+
+    const uint32_t two_pages = 2 * ps;
+    unsigned two_page_slots = theHeap_ph->getAvailableSlots(two_pages);
+    if (heap_t::_resetfreedpages)
+        EXPECT_EQ(two_page_slots, theHeap_ph->_numpages / 2);
+    else
+        EXPECT_LE(two_page_slots, theHeap_ph->_numpages / 2);
+    p = static_cast<char*>(theHeap_ph->alloc(two_pages));
+    ASSERT_NE(p, nullptr);
+    EXPECT_EQ(theHeap_ph->getAvailableSlots(two_pages), two_page_slots - 1);
+    theHeap_ph->dealloc(p);
+    expectPoolRestored(initial);
 }
 
 TEST_F(ManagedHeapTest, InternalInvariantsAfterFree)
@@ -638,23 +706,31 @@ TEST_F(ManagedHeapTest, ConcurrentHostDeviceAllocFree)
     TestConcurrentKernel<<<32, 128>>>(d_sizes, n, CMH_TEST_ITERATIONS, d_error);
 
     std::atomic<int> host_error{0};
-    std::thread host_thread([&]() {
-        for (uint32_t i = 0; i < CMH_TEST_ITERATIONS * 50; ++i)
+    const int cpu_threads = test_cpu_threads();
+    const uint32_t host_iterations = CMH_TEST_ITERATIONS * 50;
+    auto host_worker = [&](int tid) {
+        for (uint32_t i = static_cast<uint32_t>(tid); i < host_iterations;
+             i += static_cast<uint32_t>(cpu_threads))
         {
             const uint32_t sz = sizes[i % n];
             char* p = static_cast<char*>(theHeap_ph->alloc(sz));
             if (!p)
             {
                 host_error.store(1);
-                break;
+                return;
             }
             std::memset(p, 0x5A, sz);
             theHeap_ph->dealloc(p);
         }
-    });
+    };
+    std::vector<std::thread> host_helpers;
+    for (int i = 0; i < cpu_threads - 1; ++i)
+        host_helpers.emplace_back(host_worker, i);
+    host_worker(cpu_threads - 1);
+    for (auto& helper : host_helpers)
+        helper.join();
 
     const cudaError_t sync_error = cudaDeviceSynchronize();
-    host_thread.join();
     ASSERT_EQ(sync_error, cudaSuccess);
     EXPECT_EQ(host_error.load(), 0);
     EXPECT_EQ(*d_error, 0);
@@ -761,6 +837,212 @@ TEST_F(ManagedHeapTest, StressRandomAllocFree)
         cudaFree(d_ptrs);
         cudaFree(d_sizes);
     }
+}
+
+__global__ void TestChurnKernel(char** ptrs, uint32_t* sizes, uint32_t* tags,
+                                uint32_t nslots, uint32_t iterations,
+                                const uint32_t* choices, uint32_t nchoices, int* error)
+{
+    uint32_t stride = gridDim.x * blockDim.x;
+    for (uint32_t slot = threadIdx.x + blockIdx.x * blockDim.x; slot < nslots; slot += stride)
+    {
+        for (uint32_t it = 0; it < iterations; ++it)
+        {
+            if (ptrs[slot] != nullptr)
+            {
+                char* p = ptrs[slot];
+                const uint32_t sz = sizes[slot];
+                const uint32_t tag = tags[slot];
+                for (uint32_t i = 0; i < sz; ++i)
+                {
+                    if (static_cast<uint8_t>(p[i]) != testPattern(slot, i, tag))
+                    {
+                        atomicExch(error, 1);
+                        break;
+                    }
+                }
+                free(p);
+                ptrs[slot] = nullptr;
+            }
+            else
+            {
+                const uint32_t h = slot * 2654435761u + it * 2246822519u;
+                const uint32_t sz = choices[h % nchoices];
+                char* p = static_cast<char*>(malloc(sz));
+                ptrs[slot] = p;
+                if (!p)
+                {
+                    atomicExch(error, 1);
+                    continue;
+                }
+                sizes[slot] = sz;
+                tags[slot] = slot * 17u + it * 29u;
+                for (uint32_t i = 0; i < sz; ++i)
+                    p[i] = static_cast<char>(testPattern(slot, i, tags[slot]));
+            }
+        }
+    }
+}
+
+TEST_F(ManagedHeapTest, HostMultiThreadStress)
+{
+    const size_t initial = theHeap_ph->getAvailableBytes();
+    const std::vector<uint32_t> sizes = {
+        heap_t::minChunkSize1, 2 * heap_t::minChunkSize1,
+        64, 128, 256, 512, 1024
+    };
+    // CPU threads are bounded by the active affinity mask or by
+    // CMH_TEST_CPU_THREADS; the test thread participates as one worker.
+    constexpr int kLive = 8;
+    constexpr int kIterations = 2000;
+    std::atomic<int> error{0};
+    std::atomic<uint32_t> next_tag{1};
+
+    auto worker = [&](uint32_t seed) {
+        std::mt19937 rng(seed);
+        std::uniform_int_distribution<int> slot_dist(0, kLive - 1);
+        std::uniform_int_distribution<size_t> size_dist(0, sizes.size() - 1);
+        struct Live { char* p = nullptr; uint32_t size = 0; uint32_t tag = 0; };
+        std::array<Live, kLive> live{};
+        for (int it = 0; it < kIterations; ++it)
+        {
+            Live& slot = live[slot_dist(rng)];
+            if (slot.p)
+            {
+                for (uint32_t i = 0; i < slot.size; ++i)
+                {
+                    if (static_cast<uint8_t>(slot.p[i]) != testPattern(slot.tag, i, 41))
+                    {
+                        error.store(1);
+                        break;
+                    }
+                }
+                theHeap_ph->dealloc(slot.p);
+                slot = Live{};
+            }
+            else
+            {
+                const uint32_t sz = sizes[size_dist(rng)];
+                char* p = static_cast<char*>(theHeap_ph->alloc(sz));
+                if (!p)
+                {
+                    error.store(1);
+                    continue;
+                }
+                slot.p = p;
+                slot.size = sz;
+                slot.tag = next_tag.fetch_add(1);
+                for (uint32_t i = 0; i < sz; ++i)
+                    p[i] = static_cast<char>(testPattern(slot.tag, i, 41));
+            }
+        }
+        for (Live& slot : live)
+        {
+            if (slot.p)
+            {
+                for (uint32_t i = 0; i < slot.size; ++i)
+                    if (static_cast<uint8_t>(slot.p[i]) != testPattern(slot.tag, i, 41))
+                        error.store(1);
+                theHeap_ph->dealloc(slot.p);
+            }
+        }
+    };
+
+    run_on_cpu_threads(test_cpu_threads(), [&](int tid) { worker(100 + tid); });
+
+    EXPECT_EQ(error.load(), 0);
+    expectPoolRestored(initial);
+}
+
+TEST_F(ManagedHeapTest, RandomChurnOnDevice)
+{
+    const size_t initial = theHeap_ph->getAvailableBytes();
+    const uint32_t nslots = 256;
+    const uint32_t iterations = 100;
+    std::vector<uint32_t> choices = {
+        heap_t::minChunkSize1, 2 * heap_t::minChunkSize1,
+        64, 128, 256, 512, 1024
+    };
+    const uint32_t nchoices = static_cast<uint32_t>(choices.size());
+
+    char** d_ptrs = nullptr;
+    uint32_t* d_sizes = nullptr;
+    uint32_t* d_tags = nullptr;
+    uint32_t* d_choices = nullptr;
+    int* d_error = nullptr;
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&d_ptrs), nslots * sizeof(char*)), cudaSuccess);
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&d_sizes), nslots * sizeof(uint32_t)), cudaSuccess);
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&d_tags), nslots * sizeof(uint32_t)), cudaSuccess);
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&d_choices), nchoices * sizeof(uint32_t)), cudaSuccess);
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&d_error), sizeof(int)), cudaSuccess);
+    ASSERT_EQ(cudaMemset(d_ptrs, 0, nslots * sizeof(char*)), cudaSuccess);
+    ASSERT_EQ(cudaMemset(d_sizes, 0, nslots * sizeof(uint32_t)), cudaSuccess);
+    ASSERT_EQ(cudaMemset(d_tags, 0, nslots * sizeof(uint32_t)), cudaSuccess);
+    ASSERT_EQ(cudaMemset(d_error, 0, sizeof(int)), cudaSuccess);
+    std::copy(choices.begin(), choices.end(), d_choices);
+
+    TestChurnKernel<<<8, 128>>>(d_ptrs, d_sizes, d_tags, nslots, iterations,
+                               d_choices, nchoices, d_error);
+    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+    EXPECT_EQ(*d_error, 0);
+    for (uint32_t slot = 0; slot < nslots; ++slot)
+    {
+        if (!d_ptrs[slot])
+            continue;
+        for (uint32_t i = 0; i < d_sizes[slot]; ++i)
+            EXPECT_EQ(static_cast<uint8_t>(d_ptrs[slot][i]), testPattern(slot, i, d_tags[slot]))
+                << "slot " << slot << " byte " << i;
+        theHeap_ph->dealloc(d_ptrs[slot]);
+    }
+    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+    expectPoolRestored(initial);
+
+    cudaFree(d_ptrs);
+    cudaFree(d_sizes);
+    cudaFree(d_tags);
+    cudaFree(d_choices);
+    cudaFree(d_error);
+}
+
+TEST_F(ManagedHeapTest, ConcurrentLargeAllocations)
+{
+    const size_t initial = theHeap_ph->getAvailableBytes();
+    const uint32_t ps = heap_t::_pagesize;
+    const std::vector<uint32_t> sizes = {ps + 17, 2 * ps, 3 * ps + 3};
+    constexpr int kIterations = 50;
+    std::atomic<int> error{0};
+
+    auto worker = [&](uint32_t seed) {
+        for (int it = 0; it < kIterations; ++it)
+        {
+            const uint32_t tag = seed * 1000u + it;
+            for (uint32_t sz : sizes)
+            {
+                char* p = static_cast<char*>(theHeap_ph->alloc(sz));
+                if (!p)
+                {
+                    error.store(1);
+                    continue;
+                }
+                for (uint32_t i = 0; i < sz; ++i)
+                    p[i] = static_cast<char>(testPattern(tag, i, 43));
+                for (uint32_t i = 0; i < sz; ++i)
+                {
+                    if (static_cast<uint8_t>(p[i]) != testPattern(tag, i, 43))
+                    {
+                        error.store(1);
+                        break;
+                    }
+                }
+                theHeap_ph->dealloc(p);
+            }
+        }
+    };
+
+    run_on_cpu_threads(test_cpu_threads(), [&](int tid) { worker(7 + tid); });
+
+    EXPECT_EQ(error.load(), 0);
+    expectPoolRestored(initial);
 }
 
 int main(int argc, char** argv) {
