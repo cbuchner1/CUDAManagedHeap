@@ -73,6 +73,32 @@ cudaDeviceSynchronize();  // matrix must outlive the kernel
 
 `make_managed()` is host-only and cannot replace device-side `new`.
 
+## Virtual functions and vtables
+
+CUDA maintains separate host and device vtables. A virtual pointer installed by
+a host constructor points to host function addresses and is not valid for
+virtual dispatch in device code. The reverse is also true for an object
+constructed on the device.
+
+Consequences:
+
+- A CPU-constructed object passed to a kernel must not be used for virtual
+  dispatch on the GPU.
+- A device-constructed polymorphic object must not be used for virtual dispatch
+  on the CPU.
+- CUDA also disallows passing an object of a class with virtual functions by
+  value as an argument to a `__global__` function.
+- `make_managed()` constructs on the host, so it cannot be used to create an
+  object that is intended to perform virtual calls on the device.
+
+For objects that cross the host/device boundary, prefer non-virtual
+`__host__ __device__` methods, CRTP/static dispatch, or separate host and device
+implementations. Keep polymorphic objects entirely within one execution space.
+
+See the CUDA Programming Guide's
+[Virtual Functions](https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html#virtual-functions)
+section for the toolchain rules.
+
 A dedicated helper example is
 [`examples/cudamanagedheap_make_managed.cu`](../examples/cudamanagedheap_make_managed.cu):
 
