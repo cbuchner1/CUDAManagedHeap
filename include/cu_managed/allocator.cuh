@@ -439,12 +439,12 @@ namespace GPUTools
     }
 
     /**
-     * Activate the next reserved page quantum. PTE/region metadata is
-     * initialized, but page data and page mask areas are deliberately not
-     * touched; PAGE::init() runs when a page is first used for chunked
-     * allocation.
+     * Activate reserved arena pages. The default growth quantum is used unless
+     * minpages requires a larger step. PTE/region metadata is initialized, but
+     * page data and page mask areas are deliberately not touched; PAGE::init()
+     * runs when a page is first used for chunked allocation.
      */
-    __host__ __device__ bool growArena()
+    __host__ __device__ bool growArena(uint minpages = 0)
     {
       if(activePages() >= _maxpages)
         return false;
@@ -457,7 +457,12 @@ namespace GPUTools
         return false;
       }
       uint quantum = _growthpages != 0 ? _growthpages : regionsize;
-      uint end = std::min(start + quantum, _maxpages);
+      if(minpages > quantum)
+        quantum = minpages;
+      uint remaining = _maxpages - start;
+      if(quantum > remaining)
+        quantum = remaining;
+      uint end = start + quantum;
       if(end <= start)
       {
         SWatomicExch((uint*)&_growlock, 0u);
@@ -762,13 +767,19 @@ namespace GPUTools
       if(res != 0)
         return res;
 
-      // Grow the already-reserved arena and retry once. Concurrent growers may
-      // publish a larger active range, so retry whenever the high-water mark
-      // changed even if this thread did not win the grow lock.
+      // Page-based requests grow by at least the number of pages they need, so
+      // one large allocation is not limited to a fixed number of growth
+      // quanta. Concurrent growers may publish a larger active range, so retry
+      // whenever the high-water mark changed even if this thread did not win
+      // the grow lock.
+      const bool pagebased = bytes >= pagesize;
+      const uint requiredpages = pagebased ? divup(bytes, pagesize) : 0;
+      if(pagebased && requiredpages > _maxpages)
+        return 0;
       for(uint attempt = 0; attempt < 8; ++attempt)
       {
         uint before = activePages();
-        bool grew = growArena();
+        bool grew = growArena(requiredpages);
         uint after = activePages();
         res = (bytes < pagesize) ? allocChunked(bytes) : allocPageBased(bytes);
         if(res != 0)

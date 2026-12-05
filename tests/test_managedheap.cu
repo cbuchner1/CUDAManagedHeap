@@ -1194,6 +1194,34 @@ TEST_F(ManagedHeapTest, ArenaDeviceGrowth)
     cudaFree(d_ptrs);
 }
 
+TEST_F(ManagedHeapTest, ArenaLargePageAllocationGrowth)
+{
+    const size_t initial = HEAP_SIZE;
+    const size_t maximum = 16 * HEAP_SIZE;
+    std::unique_ptr<heap_t> heap(new heap_t(initial, maximum));
+    const uint32_t ps = heap_t::_pagesize;
+    const uint32_t initial_pages = heap->_numpages;
+    const size_t request = 10 * HEAP_SIZE;
+    const uint32_t required_pages =
+        static_cast<uint32_t>((request + ps - 1) / ps);
+
+    ASSERT_LT(static_cast<size_t>(initial_pages) * ps, request);
+    ASSERT_LT(static_cast<size_t>(8) * initial_pages * ps, request)
+        << "the request must exceed the old eight-quantum growth limit";
+    ASSERT_LE(request, static_cast<size_t>(heap->_maxpages) * ps);
+
+    char* p = static_cast<char*>(heap->alloc(static_cast<uint>(request)));
+    ASSERT_NE(p, nullptr);
+    EXPECT_EQ(heap->_numpages, initial_pages + required_pages);
+
+    p[0] = 0x5a;
+    p[request - 1] = static_cast<char>(0xa5);
+    EXPECT_EQ(static_cast<unsigned char>(p[0]), 0x5au);
+    EXPECT_EQ(static_cast<unsigned char>(p[request - 1]), 0xa5u);
+
+    heap->dealloc(p);
+}
+
 TEST_F(ManagedHeapTest, ArenaValidation)
 {
     EXPECT_THROW({ heap_t h(HEAP_SIZE, HEAP_SIZE / 2); }, CUDA::error);

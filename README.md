@@ -166,8 +166,12 @@ cu_managed::Allocator<HEAPARGS> heap(initialBytes, maxArenaBytes);
 ```
 
 A `maxArenaBytes` of zero means `maxArenaBytes == initialBytes`, preserving the
-old single-size behavior. The managed allocation reserves `maxArenaBytes`, while
-only the pages corresponding to `initialBytes` are active at construction.
+old single-size behavior. Page-based allocations grow the active range by at
+least their required number of pages, so one large allocation can span several
+default growth quanta; growth remains bounded by `_maxpages`.
+
+The managed arena reserves `maxArenaBytes`, while only the pages corresponding
+to `initialBytes` are active at construction.
 
 The active-page map is a simple high-water mark, `_numpages`; `_maxpages` is the
 fixed arena limit. Pages `[0, _numpages)` have initialized PTE and region
@@ -209,7 +213,7 @@ remain part of the tested binary rather than being hidden behind a runtime
 parameter. `tests/test_managedheap.cu` uses `HEAPARGS`/`CMH_TEST_*` compile
 definitions and `CMH_MIN_CHUNK_SIZE`; CMake supplies them for every target.
 
-There are 17 configurations and 22 tests per configuration (374 CTest cases):
+There are 17 configurations and 23 tests per configuration (391 CTest cases):
 
 * page sizes 4, 8, 16, 32, 64, and 128 KiB (with legal minimum chunks)
 * coalescing enabled and disabled
@@ -232,7 +236,8 @@ The tests cover:
   device churn, multi-thread host stress, and concurrent page-based allocations
 * constructor validation for undersized pools and excessive access blocks
 * arena growth with an upper bound, lazy page initialization, automatic
-  host/device growth, and max-size failure
+  host/device growth, single large page-based allocations that span multiple
+  growth quanta, and max-size failure
 
 The randomized churn test found a real page-reset race: a failed allocation
 probe could keep the page count above zero while the last chunk was freed, and a

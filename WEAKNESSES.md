@@ -3,8 +3,8 @@
 This document records the main structural, concurrency, performance, and API
 weaknesses of CUDAManagedHeap as it is currently implemented. It is meant as a
 review checklist and a guide for future changes, not as a claim that the tested
-paths are incorrect. The current suite covers 17 heap configurations and 22
-tests per configuration (374 CTest cases) on a single Titan V.
+paths are incorrect. The current suite covers 17 heap configurations and 23
+tests per configuration (391 CTest cases) on a single Titan V.
 
 ## Summary
 
@@ -169,6 +169,8 @@ bounded and contiguous:
 - no second block;
 - no fallback to a smaller reservation if the maximum cannot be allocated;
 - growth quantum is the initial page count, initialized by one thread;
+- large page-based requests grow by at least their required page count, but
+  growth remains bounded by `_maxpages`;
 - `_numpages` is a high-water mark, so non-contiguous reclamation would require
   a different map;
 - lazy physical backing is not guaranteed by the CUDA managed-memory API.
@@ -243,7 +245,7 @@ managed pages according to its own heuristics.
 
 ## 9. Test coverage gaps
 
-The 374-case suite is strong for one GPU and several heap geometries, but it
+The 391-case suite is strong for one GPU and several heap geometries, but it
 does not yet cover:
 
 - physical lazy backing (host RSS/device residency measurements);
