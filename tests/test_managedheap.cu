@@ -1,5 +1,14 @@
+#include <algorithm>
+#include <atomic>
+#include <cstdint>
 #include <cstring>
 #include <iostream>
+#include <limits>
+#include <random>
+#include <thread>
+#include <unordered_set>
+#include <vector>
+
 #include <gtest/gtest.h>
 
 //set the template arguments using HEAPARGS
@@ -9,11 +18,34 @@
 // wastefactor ... how much memory can be wasted per alloc (multiplicative factor)
 // use_coalescing ... combine memory requests within each warp
 // resetfreedpages ... allow pages to be reused with a different size
-#define HEAPARGS 16384, 8, 16, 2, true, true
+#ifndef CMH_TEST_PAGESIZE
+#define CMH_TEST_PAGESIZE 16384
+#endif
+#ifndef CMH_TEST_ACCESSBLOCKS
+#define CMH_TEST_ACCESSBLOCKS 8
+#endif
+#ifndef CMH_TEST_REGIONSIZE
+#define CMH_TEST_REGIONSIZE 16
+#endif
+#ifndef CMH_TEST_WASTEFACTOR
+#define CMH_TEST_WASTEFACTOR 2
+#endif
+#ifndef CMH_TEST_USE_COALESCING
+#define CMH_TEST_USE_COALESCING true
+#endif
+#ifndef CMH_TEST_RESET_FREEDPAGES
+#define CMH_TEST_RESET_FREEDPAGES true
+#endif
+#ifndef CMH_TEST_HEAP_SIZE
+#define CMH_TEST_HEAP_SIZE (8U*1024U*1024U)
+#endif
+
+#define HEAPARGS CMH_TEST_PAGESIZE, CMH_TEST_ACCESSBLOCKS, CMH_TEST_REGIONSIZE, \
+                 CMH_TEST_WASTEFACTOR, CMH_TEST_USE_COALESCING, CMH_TEST_RESET_FREEDPAGES
 #define _DEBUG 1 // makes CUDA_CHECKED_CALL throw
 #include "examples/cudamanagedheap.cuh"
 
-constexpr size_t HEAP_SIZE = 8U*1024U*1024U;
+constexpr size_t HEAP_SIZE = CMH_TEST_HEAP_SIZE;
 
 namespace {
 int g_cuda_device = 0;
@@ -46,7 +78,6 @@ protected:
                 }
             }
         }
-        initHeap(HEAP_SIZE);
     }
 
     void SetUp() override {
@@ -56,13 +87,404 @@ protected:
         if (!::g_device_supported) {
             GTEST_SKIP() << "CUDA device #" << ::g_cuda_device << " has insufficient compute capability.";
         }
+        initHeap(HEAP_SIZE);
+    }
+
+    void TearDown() override {
+        destroyHeap();
     }
 
     static void TearDownTestSuite() {
-        destroyHeap();
         cudaDeviceReset();
     }
 };
+
+#ifndef CMH_TEST_ITERATIONS
+#define CMH_TEST_ITERATIONS 200
+#endif
+
+namespace {
+
+__host__ __device__ inline uint8_t testPattern(uint32_t id, uint32_t i, uint32_t tag)
+{
+    return static_cast<uint8_t>((id * 131u + i * 17u + tag * 29u) ^ 0xA5u);
+}
+
+__global__ void TestAllocFillKernel(char** ptrs, const uint32_t* sizes, uint32_t n, uint32_t tag)
+{
+    uint32_t stride = gridDim.x * blockDim.x;
+    for (uint32_t idx = threadIdx.x + blockIdx.x * blockDim.x; idx < n; idx += stride)
+    {
+        uint32_t sz = sizes[idx];
+        char* p = static_cast<char*>(malloc(sz));
+        ptrs[idx] = p;
+        if (p)
+        {
+            for (uint32_t i = 0; i < sz; ++i)
+                p[i] = static_cast<char>(testPattern(idx, i, tag));
+        }
+    }
+}
+
+__global__ void TestFreeKernel(char** ptrs, uint32_t n)
+{
+    uint32_t stride = gridDim.x * blockDim.x;
+    for (uint32_t idx = threadIdx.x + blockIdx.x * blockDim.x; idx < n; idx += stride)
+    {
+        free(ptrs[idx]);
+        ptrs[idx] = nullptr;
+    }
+}
+
+__global__ void TestAllocZeroKernel(void** out)
+{
+    *out = malloc(0);
+    free(nullptr);
+}
+
+__global__ void TestConcurrentKernel(const uint32_t* sizes, uint32_t n, uint32_t iterations, int* error)
+{
+    uint32_t stride = gridDim.x * blockDim.x;
+    for (uint32_t idx = threadIdx.x + blockIdx.x * blockDim.x; idx < n; idx += stride)
+    {
+        for (uint32_t it = 0; it < iterations; ++it)
+        {
+            uint32_t sz = sizes[(idx + it) % n];
+            char* p = static_cast<char*>(malloc(sz));
+            if (!p)
+            {
+                atomicExch(error, 1);
+                return;
+            }
+            p[0] = static_cast<char>(testPattern(idx, it, 3));
+            free(p);
+        }
+    }
+}
+
+std::vector<char*> hostAllocFill(const std::vector<uint32_t>& sizes, uint32_t tag)
+{
+    std::vector<char*> ptrs;
+    ptrs.reserve(sizes.size());
+    for (uint32_t idx = 0; idx < sizes.size(); ++idx)
+    {
+        char* p = static_cast<char*>(theHeap_ph->alloc(sizes[idx]));
+        ptrs.push_back(p);
+        if (p)
+        {
+            for (uint32_t i = 0; i < sizes[idx]; ++i)
+                p[i] = static_cast<char>(testPattern(idx, i, tag));
+        }
+    }
+    return ptrs;
+}
+
+void hostFree(const std::vector<char*>& ptrs)
+{
+    for (char* p : ptrs)
+        theHeap_ph->dealloc(p);
+}
+
+void expectPoolRestored(size_t initial)
+{
+    if (heap_t::_resetfreedpages)
+        EXPECT_EQ(initial, theHeap_ph->getAvailableBytes());
+    else
+        EXPECT_LE(theHeap_ph->getAvailableBytes(), initial);
+}
+
+bool verifyPatterns(const std::vector<char*>& ptrs, const std::vector<uint32_t>& sizes, uint32_t tag)
+{
+    std::unordered_set<char*> seen;
+    for (uint32_t idx = 0; idx < ptrs.size(); ++idx)
+    {
+        char* p = ptrs[idx];
+        if (!p)
+        {
+            std::cerr << "allocation " << idx << " (size " << sizes[idx] << ") is null" << std::endl;
+            return false;
+        }
+        if (reinterpret_cast<uintptr_t>(p) % heap_t::dataAlignment != 0)
+        {
+            std::cerr << "allocation " << idx << " is not aligned: " << static_cast<void*>(p) << std::endl;
+            return false;
+        }
+        if (!seen.insert(p).second)
+        {
+            std::cerr << "duplicate allocation pointer at index " << idx << std::endl;
+            return false;
+        }
+        for (uint32_t i = 0; i < sizes[idx]; ++i)
+        {
+            if (static_cast<uint8_t>(p[i]) != testPattern(idx, i, tag))
+            {
+                std::cerr << "pattern mismatch at allocation " << idx << " byte " << i << std::endl;
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+std::vector<uint32_t> edgeSizes()
+{
+    const uint32_t mc = heap_t::minChunkSize1;
+    const uint32_t ps = heap_t::_pagesize;
+    return {
+        1, mc - 1, mc, mc + 1, 2 * mc, 3 * mc, 7 * mc,
+        255, 256, 257, 511, 512, 513,
+        ps / 4, ps / 2, ps - 1, ps, ps + 1, 2 * ps, 3 * ps + 7
+    };
+}
+
+} // namespace
+
+TEST_F(ManagedHeapTest, EdgeSizesAlignmentAndPatterns)
+{
+    const size_t initial = theHeap_ph->getAvailableBytes();
+    const std::vector<uint32_t> sizes = edgeSizes();
+    const uint32_t n = static_cast<uint32_t>(sizes.size());
+
+    char** d_ptrs = nullptr;
+    uint32_t* d_sizes = nullptr;
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&d_ptrs), n * sizeof(char*)), cudaSuccess);
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&d_sizes), n * sizeof(uint32_t)), cudaSuccess);
+    std::copy(sizes.begin(), sizes.end(), d_sizes);
+    ASSERT_EQ(cudaMemset(d_ptrs, 0, n * sizeof(char*)), cudaSuccess);
+
+    TestAllocFillKernel<<<8, 128>>>(d_ptrs, d_sizes, n, 7);
+    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+
+    std::vector<char*> ptrs(n);
+    std::copy(d_ptrs, d_ptrs + n, ptrs.begin());
+    EXPECT_TRUE(verifyPatterns(ptrs, sizes, 7));
+
+    TestFreeKernel<<<8, 128>>>(d_ptrs, n);
+    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+    for (uint32_t i = 0; i < n; ++i)
+        EXPECT_EQ(d_ptrs[i], nullptr);
+
+    cudaFree(d_ptrs);
+    cudaFree(d_sizes);
+    expectPoolRestored(initial);
+
+    EXPECT_EQ(theHeap_ph->alloc(0), nullptr);
+    theHeap_ph->dealloc(nullptr);
+
+    void** d_zero = nullptr;
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&d_zero), sizeof(void*)), cudaSuccess);
+    TestAllocZeroKernel<<<1, 1>>>(d_zero);
+    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+    EXPECT_EQ(*d_zero, nullptr);
+    cudaFree(d_zero);
+}
+
+TEST_F(ManagedHeapTest, HostDeviceCrossFree)
+{
+    const size_t initial = theHeap_ph->getAvailableBytes();
+    const std::vector<uint32_t> sizes = {
+        1, heap_t::minChunkSize1, 2 * heap_t::minChunkSize1,
+        100, 512, heap_t::_pagesize / 4, heap_t::_pagesize - 1, 4096
+    };
+    const uint32_t n = static_cast<uint32_t>(sizes.size());
+
+    char** d_ptrs = nullptr;
+    uint32_t* d_sizes = nullptr;
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&d_ptrs), n * sizeof(char*)), cudaSuccess);
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&d_sizes), n * sizeof(uint32_t)), cudaSuccess);
+    std::copy(sizes.begin(), sizes.end(), d_sizes);
+    ASSERT_EQ(cudaMemset(d_ptrs, 0, n * sizeof(char*)), cudaSuccess);
+
+    // Device allocation, host free.
+    TestAllocFillKernel<<<4, 128>>>(d_ptrs, d_sizes, n, 11);
+    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+    for (uint32_t i = 0; i < n; ++i)
+    {
+        ASSERT_NE(d_ptrs[i], nullptr);
+        theHeap_ph->dealloc(d_ptrs[i]);
+        d_ptrs[i] = nullptr;
+    }
+    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+    expectPoolRestored(initial);
+
+    // Host allocation, device free.
+    std::vector<char*> host_ptrs = hostAllocFill(sizes, 12);
+    ASSERT_EQ(host_ptrs.size(), sizes.size());
+    for (uint32_t i = 0; i < n; ++i)
+        d_ptrs[i] = host_ptrs[i];
+    TestFreeKernel<<<4, 128>>>(d_ptrs, n);
+    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+    expectPoolRestored(initial);
+
+    cudaFree(d_ptrs);
+    cudaFree(d_sizes);
+}
+
+TEST_F(ManagedHeapTest, ExhaustionAndReuse)
+{
+    const size_t initial = theHeap_ph->getAvailableBytes();
+    std::vector<char*> ptrs;
+    const uint32_t sz = 1024;
+    for (size_t i = 0; i < HEAP_SIZE / sz + 100; ++i)
+    {
+        char* p = static_cast<char*>(theHeap_ph->alloc(sz));
+        if (!p)
+            break;
+        ptrs.push_back(p);
+    }
+    EXPECT_GT(ptrs.size(), 100u);
+    const size_t count = ptrs.size();
+    hostFree(ptrs);
+    const size_t afterFirstFree = theHeap_ph->getAvailableBytes();
+    if (heap_t::_resetfreedpages)
+        EXPECT_EQ(initial, afterFirstFree);
+    else
+        EXPECT_LE(afterFirstFree, initial);
+
+    ptrs.clear();
+    for (size_t i = 0; i < count; ++i)
+    {
+        char* p = static_cast<char*>(theHeap_ph->alloc(sz));
+        ASSERT_NE(p, nullptr);
+        ptrs.push_back(p);
+    }
+    hostFree(ptrs);
+    EXPECT_EQ(afterFirstFree, theHeap_ph->getAvailableBytes());
+}
+
+TEST_F(ManagedHeapTest, LargeAndZeroAllocations)
+{
+    const size_t initial = theHeap_ph->getAvailableBytes();
+    const uint32_t ps = heap_t::_pagesize;
+
+    EXPECT_EQ(theHeap_ph->alloc(0), nullptr);
+    theHeap_ph->dealloc(nullptr);
+
+    const uint32_t big = static_cast<uint32_t>(HEAP_SIZE / 2);
+    char* half = static_cast<char*>(theHeap_ph->alloc(big));
+    ASSERT_NE(half, nullptr);
+    half[0] = 0x12;
+    half[big - 1] = 0x34;
+    EXPECT_EQ(static_cast<uint8_t>(half[0]), 0x12);
+    EXPECT_EQ(static_cast<uint8_t>(half[big - 1]), 0x34);
+    theHeap_ph->dealloc(half);
+    expectPoolRestored(initial);
+
+    EXPECT_EQ(theHeap_ph->alloc(static_cast<uint32_t>(HEAP_SIZE * 2)), nullptr);
+
+    const uint32_t large_size = 2 * ps + 17;
+    std::vector<uint32_t> sizes = {large_size};
+    char** d_ptrs = nullptr;
+    uint32_t* d_sizes = nullptr;
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&d_ptrs), sizeof(char*)), cudaSuccess);
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&d_sizes), sizeof(uint32_t)), cudaSuccess);
+    d_sizes[0] = large_size;
+    d_ptrs[0] = nullptr;
+    TestAllocFillKernel<<<1, 1>>>(d_ptrs, d_sizes, 1, 19);
+    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+    ASSERT_NE(d_ptrs[0], nullptr);
+    theHeap_ph->dealloc(d_ptrs[0]);
+    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+    expectPoolRestored(initial);
+    cudaFree(d_ptrs);
+    cudaFree(d_sizes);
+}
+
+TEST_F(ManagedHeapTest, PageResetAndChunkState)
+{
+    const size_t initial = theHeap_ph->getAvailableBytes();
+    const uint32_t ps = heap_t::_pagesize;
+    const uint32_t mc = heap_t::minChunkSize1;
+    const std::vector<uint32_t> sizes = {mc, 2 * mc, ps / 4, ps / 2, ps - 1, ps, ps + 1};
+
+    for (uint32_t sz : sizes)
+    {
+        SCOPED_TRACE(::testing::Message() << "allocation size " << sz);
+        char* p = static_cast<char*>(theHeap_ph->alloc(sz));
+        ASSERT_NE(p, nullptr);
+        const uint32_t page =
+            static_cast<uint32_t>((p - reinterpret_cast<char*>(theHeap_ph->_page)) / ps);
+        ASSERT_LT(page, theHeap_ph->_numpages);
+        theHeap_ph->dealloc(p);
+        EXPECT_EQ(theHeap_ph->_ptes[page].count, 0u);
+        EXPECT_EQ(theHeap_ph->_ptes[page].bitmask, 0u);
+        const uint32_t aligned =
+            (sz + heap_t::dataAlignment - 1) & ~(heap_t::dataAlignment - 1);
+        if (heap_t::_resetfreedpages || aligned >= ps)
+            EXPECT_EQ(theHeap_ph->_ptes[page].chunksize, 0u);
+        else
+            EXPECT_NE(theHeap_ph->_ptes[page].chunksize, 0u);
+    }
+    expectPoolRestored(initial);
+}
+
+TEST_F(ManagedHeapTest, AvailableBytesAndSlots)
+{
+    const uint32_t ps = heap_t::_pagesize;
+    const uint32_t mc = heap_t::minChunkSize1;
+    const size_t initial = theHeap_ph->getAvailableBytes();
+    if (heap_t::_resetfreedpages)
+        EXPECT_EQ(initial, static_cast<size_t>(theHeap_ph->_numpages) * ps);
+    else
+        EXPECT_LE(initial, static_cast<size_t>(theHeap_ph->_numpages) * ps);
+
+    unsigned slots_before = theHeap_ph->getAvailableSlots(mc);
+    char* p = static_cast<char*>(theHeap_ph->alloc(mc));
+    ASSERT_NE(p, nullptr);
+    unsigned slots_after = theHeap_ph->getAvailableSlots(mc);
+    EXPECT_EQ(slots_before, slots_after + 1);
+    EXPECT_LE(theHeap_ph->getAvailableBytes(), initial - mc);
+    theHeap_ph->dealloc(p);
+    expectPoolRestored(initial);
+
+    unsigned page_slots_before = theHeap_ph->getAvailableSlots(ps);
+    if (heap_t::_resetfreedpages)
+        EXPECT_EQ(page_slots_before, theHeap_ph->_numpages);
+    else
+        EXPECT_LE(page_slots_before, theHeap_ph->_numpages);
+    p = static_cast<char*>(theHeap_ph->alloc(ps));
+    ASSERT_NE(p, nullptr);
+    unsigned page_slots_after = theHeap_ph->getAvailableSlots(ps);
+    EXPECT_EQ(page_slots_before, page_slots_after + 1);
+    theHeap_ph->dealloc(p);
+    expectPoolRestored(initial);
+}
+
+TEST_F(ManagedHeapTest, InternalInvariantsAfterFree)
+{
+    const uint32_t accessblocks = heap_t::_accessblocks;
+    const uint32_t regionsize = heap_t::_regionsize;
+    const uint32_t pagesize = heap_t::_pagesize;
+    EXPECT_EQ(theHeap_ph->_numpages > 0, true);
+    EXPECT_LT(theHeap_ph->_firstfreeblock, accessblocks);
+    EXPECT_LT(theHeap_ph->_firstFreePageBased, theHeap_ph->_numpages);
+    for (uint32_t i = 0; i < theHeap_ph->_numpages; ++i)
+    {
+        EXPECT_EQ(theHeap_ph->_ptes[i].count, 0u) << "page " << i;
+        EXPECT_EQ(theHeap_ph->_ptes[i].bitmask, 0u) << "page " << i;
+        if (heap_t::_resetfreedpages)
+            EXPECT_EQ(theHeap_ph->_ptes[i].chunksize, 0u) << "page " << i;
+    }
+    for (uint32_t i = 0; i < theHeap_ph->_numpages; ++i)
+    {
+        const uint32_t chunksize = theHeap_ph->_ptes[i].chunksize;
+        if (chunksize == 0)
+            EXPECT_EQ(theHeap_ph->_ptes[i].count, 0u) << "page " << i;
+        else
+            EXPECT_LE(theHeap_ph->_ptes[i].count, pagesize / chunksize) << "page " << i;
+        EXPECT_LE(theHeap_ph->_regions[i / regionsize], regionsize) << "region " << i;
+    }
+}
+
+TEST_F(ManagedHeapTest, PoolValidation)
+{
+    EXPECT_THROW({ heap_t tiny(1024); }, CUDA::error);
+
+    using TooManyBlocks = GPUTools::ManagedHeap<CMH_TEST_PAGESIZE, 4096,
+        CMH_TEST_REGIONSIZE, CMH_TEST_WASTEFACTOR, CMH_TEST_USE_COALESCING,
+        CMH_TEST_RESET_FREEDPAGES>;
+    EXPECT_THROW({ TooManyBlocks too_many(HEAP_SIZE); }, CUDA::error);
+}
 
 __global__ void Malloc_kernel(uint** parray)
 {
@@ -98,7 +520,10 @@ TEST_F(ManagedHeapTest, getAvailableBytes)
     size_t bytes_afterFree = theHeap_ph->getAvailableBytes();
     //std::cout << "Minimum difference expected: " << grid * block * sizeof(uint) << " vs difference seen: " << bytes_afterFree-bytes_afterAllocation << std::endl;
     EXPECT_GE(bytes_afterFree, bytes_afterAllocation + grid * block * sizeof(uint));
-    EXPECT_EQ(bytes_initialAmount, bytes_afterFree);
+    if (heap_t::_resetfreedpages)
+        EXPECT_EQ(bytes_initialAmount, bytes_afterFree);
+    else
+        EXPECT_LE(bytes_afterFree, bytes_initialAmount);
 
     cudaFree(data);
 }
@@ -174,6 +599,168 @@ TEST_F(ManagedHeapTest, ArrayNewDeleteOnDevice)
     CUDA_CHECKED_CALL(cudaDeviceSynchronize());
 
     cudaFree(data);
+}
+
+__global__ void TestPartialWarpAllocKernel(char** ptrs, uint32_t n, uint32_t tag)
+{
+    uint32_t stride = gridDim.x * blockDim.x;
+    for (uint32_t idx = threadIdx.x + blockIdx.x * blockDim.x; idx < n; idx += stride)
+    {
+        if ((threadIdx.x % 3) != 0)
+            continue;
+        const uint32_t sz = 64;
+        char* p = static_cast<char*>(malloc(sz));
+        ptrs[idx] = p;
+        if (p)
+        {
+            for (uint32_t i = 0; i < sz; ++i)
+                p[i] = static_cast<char>(testPattern(idx, i, tag));
+        }
+    }
+}
+
+TEST_F(ManagedHeapTest, ConcurrentHostDeviceAllocFree)
+{
+    const size_t initial = theHeap_ph->getAvailableBytes();
+    std::vector<uint32_t> sizes = {
+        heap_t::minChunkSize1, 2 * heap_t::minChunkSize1,
+        64, 128, 256, 512, 1024
+    };
+    const uint32_t n = static_cast<uint32_t>(sizes.size());
+
+    uint32_t* d_sizes = nullptr;
+    int* d_error = nullptr;
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&d_sizes), n * sizeof(uint32_t)), cudaSuccess);
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&d_error), sizeof(int)), cudaSuccess);
+    std::copy(sizes.begin(), sizes.end(), d_sizes);
+    ASSERT_EQ(cudaMemset(d_error, 0, sizeof(int)), cudaSuccess);
+
+    TestConcurrentKernel<<<32, 128>>>(d_sizes, n, CMH_TEST_ITERATIONS, d_error);
+
+    std::atomic<int> host_error{0};
+    std::thread host_thread([&]() {
+        for (uint32_t i = 0; i < CMH_TEST_ITERATIONS * 50; ++i)
+        {
+            const uint32_t sz = sizes[i % n];
+            char* p = static_cast<char*>(theHeap_ph->alloc(sz));
+            if (!p)
+            {
+                host_error.store(1);
+                break;
+            }
+            std::memset(p, 0x5A, sz);
+            theHeap_ph->dealloc(p);
+        }
+    });
+
+    const cudaError_t sync_error = cudaDeviceSynchronize();
+    host_thread.join();
+    ASSERT_EQ(sync_error, cudaSuccess);
+    EXPECT_EQ(host_error.load(), 0);
+    EXPECT_EQ(*d_error, 0);
+    expectPoolRestored(initial);
+
+    cudaFree(d_sizes);
+    cudaFree(d_error);
+}
+
+TEST_F(ManagedHeapTest, ConcurrentDeviceStreams)
+{
+    const size_t initial = theHeap_ph->getAvailableBytes();
+    std::vector<uint32_t> sizes = {heap_t::minChunkSize1, 64, 128, 256, 512, 1024};
+    const uint32_t n = static_cast<uint32_t>(sizes.size());
+
+    uint32_t* d_sizes = nullptr;
+    int* d_errors = nullptr;
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&d_sizes), n * sizeof(uint32_t)), cudaSuccess);
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&d_errors), 2 * sizeof(int)), cudaSuccess);
+    std::copy(sizes.begin(), sizes.end(), d_sizes);
+    ASSERT_EQ(cudaMemset(d_errors, 0, 2 * sizeof(int)), cudaSuccess);
+
+    cudaStream_t streams[2];
+    ASSERT_EQ(cudaStreamCreate(&streams[0]), cudaSuccess);
+    ASSERT_EQ(cudaStreamCreate(&streams[1]), cudaSuccess);
+    TestConcurrentKernel<<<16, 128, 0, streams[0]>>>(d_sizes, n, CMH_TEST_ITERATIONS / 2, &d_errors[0]);
+    TestConcurrentKernel<<<16, 128, 0, streams[1]>>>(d_sizes, n, CMH_TEST_ITERATIONS / 2, &d_errors[1]);
+    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+    EXPECT_EQ(d_errors[0], 0);
+    EXPECT_EQ(d_errors[1], 0);
+    expectPoolRestored(initial);
+
+    cudaStreamDestroy(streams[0]);
+    cudaStreamDestroy(streams[1]);
+    cudaFree(d_sizes);
+    cudaFree(d_errors);
+}
+
+TEST_F(ManagedHeapTest, CoalescingPartialWarp)
+{
+    const size_t initial = theHeap_ph->getAvailableBytes();
+    const uint32_t n = 256;
+    char** d_ptrs = nullptr;
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&d_ptrs), n * sizeof(char*)), cudaSuccess);
+    ASSERT_EQ(cudaMemset(d_ptrs, 0, n * sizeof(char*)), cudaSuccess);
+
+    TestPartialWarpAllocKernel<<<2, 128>>>(d_ptrs, n, 23);
+    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+
+    for (uint32_t idx = 0; idx < n; ++idx)
+    {
+        const bool selected = ((idx % 128) % 3) == 0;
+        if (selected)
+        {
+            ASSERT_NE(d_ptrs[idx], nullptr) << "index " << idx;
+            for (uint32_t i = 0; i < 64; ++i)
+                EXPECT_EQ(static_cast<uint8_t>(d_ptrs[idx][i]), testPattern(idx, i, 23)) << "index " << idx;
+        }
+        else
+        {
+            EXPECT_EQ(d_ptrs[idx], nullptr) << "index " << idx;
+        }
+    }
+
+    TestFreeKernel<<<2, 128>>>(d_ptrs, n);
+    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+    expectPoolRestored(initial);
+    cudaFree(d_ptrs);
+}
+
+TEST_F(ManagedHeapTest, StressRandomAllocFree)
+{
+    const size_t initial = theHeap_ph->getAvailableBytes();
+    const uint32_t ps = heap_t::_pagesize;
+    const uint32_t max_size = std::max<uint32_t>(heap_t::minChunkSize1 * 4,
+                                                 std::min<uint32_t>(2048, ps / 2));
+    const uint32_t n = std::min<uint32_t>(1024,
+        std::max<uint32_t>(32, theHeap_ph->_numpages / 2));
+
+    for (uint32_t round = 0; round < 2; ++round)
+    {
+        std::mt19937 rng(0xC0FFEEu + round);
+        std::uniform_int_distribution<uint32_t> dist(1, max_size);
+        std::vector<uint32_t> sizes(n);
+        for (uint32_t& sz : sizes)
+            sz = dist(rng);
+
+        char** d_ptrs = nullptr;
+        uint32_t* d_sizes = nullptr;
+        ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&d_ptrs), n * sizeof(char*)), cudaSuccess);
+        ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&d_sizes), n * sizeof(uint32_t)), cudaSuccess);
+        std::copy(sizes.begin(), sizes.end(), d_sizes);
+        ASSERT_EQ(cudaMemset(d_ptrs, 0, n * sizeof(char*)), cudaSuccess);
+
+        TestAllocFillKernel<<<32, 128>>>(d_ptrs, d_sizes, n, 31 + round);
+        ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+        std::vector<char*> ptrs(n);
+        std::copy(d_ptrs, d_ptrs + n, ptrs.begin());
+        EXPECT_TRUE(verifyPatterns(ptrs, sizes, 31 + round));
+
+        TestFreeKernel<<<32, 128>>>(d_ptrs, n);
+        ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+        expectPoolRestored(initial);
+        cudaFree(d_ptrs);
+        cudaFree(d_sizes);
+    }
 }
 
 int main(int argc, char** argv) {

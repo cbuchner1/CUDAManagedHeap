@@ -36,6 +36,11 @@
 #include <stdint.h>
 #include <stdio.h>
 
+// Test/integration builds may override the configured minimum chunk size.
+#ifndef CMH_MIN_CHUNK_SIZE
+#define CMH_MIN_CHUNK_SIZE 0x10
+#endif
+
 namespace GPUTools
 {
   template<uint pagesize = 16384, uint accessblocks = 8, uint regionsize = 16, uint wastefactor = 2, bool use_coalescing = true, bool resetfreedpages = false>
@@ -120,7 +125,7 @@ namespace GPUTools
   public:
 #endif
     static const uint minChunkSize0 = pagesize/(32*32);
-    static const uint minChunkSize1 = 0x10; // configured minimum; see README.md
+    static const uint minChunkSize1 = CMH_MIN_CHUNK_SIZE; // configured minimum; see README.md
     static const uint dataAlignment = 0x10; //needs to be power of two!
     static const uint HierarchyThreshold =  (pagesize - 2*sizeof(uint))/33;
 
