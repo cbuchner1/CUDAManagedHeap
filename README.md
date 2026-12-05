@@ -140,6 +140,52 @@ Other practical points:
 
 
 
+
+
+### Arena capacity and lazy page initialization
+
+The constructor now takes an initial size and an upper arena size:
+
+```cpp
+ManagedHeap<HEAPARGS> heap(initialBytes, maxArenaBytes);
+```
+
+A `maxArenaBytes` of zero means `maxArenaBytes == initialBytes`, preserving the
+old single-size behavior. The managed allocation reserves `maxArenaBytes`, while
+only the pages corresponding to `initialBytes` are active at construction.
+
+The active-page map is a simple high-water mark, `_numpages`; `_maxpages` is the
+fixed arena limit. Pages `[0, _numpages)` have initialized PTE and region
+metadata. Pages `[_numpages, _maxpages)` are reserved virtual address space with
+no metadata. Growth is contiguous, so no separate page bitmap is needed.
+
+Page data and hierarchy mask areas are deliberately **not** initialized during
+construction. A newly activated page has `_ptes[p].chunksize == 0`; the first
+chunked allocation takes the page's count lock, calls `PAGE::init()` for that
+page only, publishes the chunk size, and then allocates the chunk. Page-based
+allocations use the page data directly. This avoids touching every page in a
+large arena and leaves the physical backing to the managed-memory first-touch
+behavior.
+
+`grow()` activates the next quantum on the host. Device allocations also grow
+the active range automatically when an allocation cannot find room. Growth
+initializes PTE/region metadata for the new contiguous range and publishes
+`_numpages` with a system fence; page data is still left untouched. The arena is
+a hard upper bound: once `_numpages == _maxpages`, allocation returns `nullptr`.
+A larger heap requires multiple blocks or a larger arena.
+
+Relevant tests are `ArenaLazyGrowth`, `ArenaDeviceGrowth`, and
+`ArenaValidation`.
+
+Note that lazy physical backing is not an API guarantee of
+`cudaMallocManaged`: on systems with concurrent managed access the driver *may*
+populate pages on access, but may also make other placement decisions. The
+implementation avoids touching unused pages; it does not claim a hard
+physical-allocation promise. CUDA VMM (`cuMemAddressReserve`/`cuMemMap`) can
+provide a strict reserve-then-map discipline, but is pinned memory rather than
+managed memory.
+
+
 ## Testing
 
 The test suite is built from `tests/test_managedheap.cu`. Each heap configuration
@@ -148,7 +194,7 @@ remain part of the tested binary rather than being hidden behind a runtime
 parameter. `tests/test_managedheap.cu` uses `HEAPARGS`/`CMH_TEST_*` compile
 definitions and `CMH_MIN_CHUNK_SIZE`; CMake supplies them for every target.
 
-There are 17 configurations and 19 tests per configuration (323 CTest cases):
+There are 17 configurations and 22 tests per configuration (374 CTest cases):
 
 * page sizes 4, 8, 16, 32, 64, and 128 KiB (with legal minimum chunks)
 * coalescing enabled and disabled
@@ -170,6 +216,8 @@ The tests cover:
 * concurrent host and GPU allocation/free, multiple CUDA streams, randomized
   device churn, multi-thread host stress, and concurrent page-based allocations
 * constructor validation for undersized pools and excessive access blocks
+* arena growth with an upper bound, lazy page initialization, automatic
+  host/device growth, and max-size failure
 
 The randomized churn test found a real page-reset race: a failed allocation
 probe could keep the page count above zero while the last chunk was freed, and a
@@ -205,8 +253,9 @@ example, a `taskset`/cpuset mask), not the total machine CPU count.
 the GoogleTest main thread; `N=1` makes the stress tests run on the main thread
 only. The GPU is still used by the CUDA tests.
 
-A targeted Compute Sanitizer run over the edge, churn, and partial-warp tests
-(16 KiB, 64 KiB, and 128 KiB configurations) reports zero memory errors:
+A targeted Compute Sanitizer run over the edge, churn, partial-warp, and arena
+growth tests (16 KiB, 64 KiB, and 128 KiB configurations) reports zero memory
+errors:
 
 ```sh
 compute-sanitizer --tool memcheck --error-exitcode=1 \
@@ -243,7 +292,7 @@ or newer.
 
 ## Possible Future Improvemenets
 
-* Dynamically growing the heap as needed (before it runs out of space) would be a nice thing to implement.
+* Growing beyond a single reserved arena with multiple managed blocks and host-side block management.
 
 * Extending the stress tests to longer randomized runs and optional host-only builds.
 
