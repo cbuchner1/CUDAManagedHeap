@@ -1,0 +1,108 @@
+# Testing
+
+The test suite is built from `tests/test_managedheap.cu`. Each heap configuration
+is a separate executable, so the compile-time page size and minimum chunk size
+remain part of the tested binary rather than being hidden behind a runtime
+parameter. `tests/test_managedheap.cu` uses `HEAPARGS`/`CMH_TEST_*` compile
+definitions and `CMH_MIN_CHUNK_SIZE`; CMake supplies them for every target.
+
+There are 17 configurations and 23 tests per configuration (391 CTest cases), plus five managed-object tests and three alignment tests (399 total):
+
+* page sizes 4, 8, 16, 32, 64, and 128 KiB (with legal minimum chunks)
+* coalescing enabled and disabled
+* `resetfreedpages` enabled and disabled
+* `accessblocks` 1, 8, and 16
+* `regionsize` 4, 16, and 32
+* `wastefactor` 1 and 2, including the extreme `accessblocks=1, wastefactor=1`
+  combinations
+
+The tests cover:
+
+* edge sizes from 1 byte through multi-page allocations, alignment, duplicate
+  pointers, and byte-pattern overlap checks
+* zero-size allocations, `dealloc(nullptr)`, and oversized-allocation failure
+* pool exhaustion and reuse
+* page reset, chunk-size reuse, and internal PTE/region invariants
+* host-to-device and device-to-host cross-free, including coalesced sub-chunks
+* partial-warp/divergent coalescing
+* concurrent host and GPU allocation/free, multiple CUDA streams, randomized
+  device churn, multi-thread host stress, and concurrent page-based allocations
+* constructor validation for undersized pools and excessive access blocks
+* arena growth with an upper bound, lazy page initialization, automatic
+  host/device growth, single large page-based allocations that span multiple
+  growth quanta, and max-size failure
+* managed objects allocated with class-specific `new`/`delete` on host and
+  device, including host/device cross-deletion, arrays, and `make_managed`
+* 32-byte chunk and page-based allocation alignment via `CMH_DATA_ALIGNMENT`
+
+The randomized churn test found a real page-reset race: a failed allocation
+probe could keep the page count above zero while the last chunk was freed, and a
+page reset could expose `chunksize == 0` while its lock was held. The page was
+then left empty but still formatted. The fix is in
+`include/cu_managed/allocator.cuh` (`resetPageIfEmpty` and the failed-probe/free paths), and
+`RandomChurnOnDevice` is the regression test.
+
+## Running the unit tests
+
+GPU tests are marked with a `gpu` resource lock and `RUN_SERIAL`, so CTest runs
+them one at a time. Choose `CPUS`, `JOBS`, and `TEST_CPU_THREADS` for the machine
+or power budget; there is no built-in upper limit beyond the active affinity
+mask. For a low-power run, put the build and tests under a smaller cpuset and
+cap the test threads explicitly:
+
+```sh
+taskset -c "${CPUS:?set CPUS}" env CMAKE_BUILD_PARALLEL_LEVEL="${JOBS:?set JOBS}" \
+  cmake --build build -j"${JOBS:?set JOBS}"
+taskset -c "${CPUS:?set CPUS}" env CMH_TEST_CPU_THREADS="${TEST_CPU_THREADS:?set TEST_CPU_THREADS}" \
+  ctest --test-dir build --output-on-failure
+```
+
+The tests default to the number of CPUs in the active affinity mask (for
+example, a `taskset`/cpuset mask), not the total machine CPU count.
+`CMH_TEST_CPU_THREADS=N` caps the total number of test CPU threads, including
+the GoogleTest main thread; `N=1` makes the stress tests run on the main thread
+only. The GPU is still used by the CUDA tests.
+
+A targeted Compute Sanitizer run over the edge, churn, partial-warp, and arena
+growth tests (16 KiB, 64 KiB, and 128 KiB configurations) reports zero memory
+errors:
+
+```sh
+compute-sanitizer --tool memcheck --error-exitcode=1 \
+  ./build/test_managedheap \
+  --gtest_filter='ManagedHeapTest.EdgeSizesAlignmentAndPatterns:ManagedHeapTest.RandomChurnOnDevice:ManagedHeapTest.CoalescingPartialWarp'
+```
+
+## Compiler configurations
+
+The repository has two CMake presets, each with its own build directory:
+
+```sh
+# Clang 20+ as both the C++ and CUDA compiler, C++20
+cmake --preset clang
+cmake --build --preset clang
+ctest --preset clang --output-on-failure
+
+# Clang C++20 host code with nvcc as the CUDA compiler
+cmake --preset nvcc
+cmake --build --preset nvcc
+ctest --preset nvcc --output-on-failure
+```
+
+The build directories are `build/clang` and `build/nvcc`. The `nvcc` preset uses
+`g++` as nvcc's host compiler; adjust `CMAKE_CUDA_HOST_COMPILER` in
+`CMakePresets.json` if a different host compiler is required. Both
+configurations use C++20 because the tested CUDA 12.9 nvcc supports up to
+`-std=c++20`.
+
+A plain configure without a preset defaults to clang:
+
+```sh
+cmake -S . -B build
+cmake --build build -j"${JOBS:?set JOBS}"
+ctest --test-dir build --output-on-failure
+```
+
+---
+
+[Back to README](../README.md)
