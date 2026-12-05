@@ -24,6 +24,18 @@ Known structural, concurrency, performance, and API weaknesses—together with
 hardening guidance—are documented in [WEAKNESSES.md](WEAKNESSES.md).
 
 
+## Possible use cases
+
+* For passing data containers between CPU and GPU in a producer / consumer pattern.
+
+* When unable to determine in advance how much memory would be required to return a result, allocate a container on the GPU and return it with exactly the size required.
+
+* For implementing e.g. STL-like storage containers that work on CPU and GPU alike.
+
+* For applications that need to do a lot of dynamic memory allocations on GPU. ScatterAlloc has very high performance as it is mostly contention free. See the related paper under Resources.
+
+* For applications that like to share heap space between CPU and GPU
+
 ## Configuration: page size and minimum chunk size
 
 The page metadata follows the paper's two-level hierarchy: a page has a 32-bit
@@ -229,6 +241,37 @@ then left empty but still formatted. The fix is in
 `include/cu_managed/allocator.cuh` (`resetPageIfEmpty` and the failed-probe/free paths), and
 `RandomChurnOnDevice` is the regression test.
 
+### Running the unit tests
+
+GPU tests are marked with a `gpu` resource lock and `RUN_SERIAL`, so CTest runs
+them one at a time. Choose `CPUS`, `JOBS`, and `TEST_CPU_THREADS` for the machine
+or power budget; there is no built-in upper limit beyond the active affinity
+mask. For a low-power run, put the build and tests under a smaller cpuset and
+cap the test threads explicitly:
+
+```sh
+taskset -c "${CPUS:?set CPUS}" env CMAKE_BUILD_PARALLEL_LEVEL="${JOBS:?set JOBS}" \
+  cmake --build build -j"${JOBS:?set JOBS}"
+taskset -c "${CPUS:?set CPUS}" env CMH_TEST_CPU_THREADS="${TEST_CPU_THREADS:?set TEST_CPU_THREADS}" \
+  ctest --test-dir build --output-on-failure
+```
+
+The tests default to the number of CPUs in the active affinity mask (for
+example, a `taskset`/cpuset mask), not the total machine CPU count.
+`CMH_TEST_CPU_THREADS=N` caps the total number of test CPU threads, including
+the GoogleTest main thread; `N=1` makes the stress tests run on the main thread
+only. The GPU is still used by the CUDA tests.
+
+A targeted Compute Sanitizer run over the edge, churn, partial-warp, and arena
+growth tests (16 KiB, 64 KiB, and 128 KiB configurations) reports zero memory
+errors:
+
+```sh
+compute-sanitizer --tool memcheck --error-exitcode=1 \
+  ./build/test_managedheap \
+  --gtest_filter='ManagedHeapTest.EdgeSizesAlignmentAndPatterns:ManagedHeapTest.RandomChurnOnDevice:ManagedHeapTest.CoalescingPartialWarp'
+```
+
 ### Compiler configurations
 
 The repository has two CMake presets, each with its own build directory:
@@ -259,7 +302,7 @@ cmake --build build -j"${JOBS:?set JOBS}"
 ctest --test-dir build --output-on-failure
 ```
 
-### Using cu_managed as a dependency
+## Using cu_managed as a dependency
 
 The installable interface targets are:
 
@@ -338,7 +381,7 @@ implementation class remains `GPUTools::ManagedHeap`; the public alias is
 `cu_managed::Allocator`. `<cu_managed/managedheap.cuh>` is retained as a
 compatibility wrapper around `<cu_managed/allocator.cuh>`.
 
-### Global device `new`/`delete` example
+## Global device `new`/`delete` example
 
 [include/cu_managed/heap.cuh](include/cu_managed/heap.cuh)
 redirects device `new`/`delete` to one global managed heap in every
@@ -382,49 +425,6 @@ All TUs must use the same `CMH_MIN_CHUNK_SIZE` and
 `CMH_DO_NOT_REPLACE_HEAP` value. `cu_managed::initHeap()` must be called
 before any kernel uses `new`/`delete`.
 
-GPU tests are marked with a `gpu` resource lock and `RUN_SERIAL`, so CTest runs
-them one at a time. Choose `CPUS`, `JOBS`, and `TEST_CPU_THREADS` for the machine
-or power budget; there is no built-in upper limit beyond the active affinity
-mask. For a low-power run, put the build and tests under a smaller cpuset and
-cap the test threads explicitly:
-
-```sh
-taskset -c "${CPUS:?set CPUS}" env CMAKE_BUILD_PARALLEL_LEVEL="${JOBS:?set JOBS}" \
-  cmake --build build -j"${JOBS:?set JOBS}"
-taskset -c "${CPUS:?set CPUS}" env CMH_TEST_CPU_THREADS="${TEST_CPU_THREADS:?set TEST_CPU_THREADS}" \
-  ctest --test-dir build --output-on-failure
-```
-
-The tests default to the number of CPUs in the active affinity mask (for
-example, a `taskset`/cpuset mask), not the total machine CPU count.
-`CMH_TEST_CPU_THREADS=N` caps the total number of test CPU threads, including
-the GoogleTest main thread; `N=1` makes the stress tests run on the main thread
-only. The GPU is still used by the CUDA tests.
-
-A targeted Compute Sanitizer run over the edge, churn, partial-warp, and arena
-growth tests (16 KiB, 64 KiB, and 128 KiB configurations) reports zero memory
-errors:
-
-```sh
-compute-sanitizer --tool memcheck --error-exitcode=1 \
-  ./build/test_managedheap \
-  --gtest_filter='ManagedHeapTest.EdgeSizesAlignmentAndPatterns:ManagedHeapTest.RandomChurnOnDevice:ManagedHeapTest.CoalescingPartialWarp'
-```
-
-
-## Possible use cases
-
-* For passing data containers between CPU and GPU in a producer / consumer pattern.
-
-* When unable to determine in advance how much memory would be required to return a result, allocate a container on the GPU and return it with exactly the size required.
-
-* For implementing e.g. STL-like storage containers that work on CPU and GPU alike.
-
-* For applications that need to do a lot of dynamic memory allocations on GPU. ScatterAlloc has very high performance as it is mostly contention free. See the related paper under Resources.
-
-* For applications that like to share heap space between CPU and GPU
-
-
 ## Additional Notes
 
 The original TU Graz test and benchmarking suite is not available; the
@@ -437,9 +437,9 @@ is CUDA 12.9, which supports C++20 (not C++23). A plain configure defaults to
 clang; use the presets (or pass `CMAKE_CUDA_COMPILER` explicitly) to choose nvcc.
 
 
-## Possible Future Improvemenets
+## Possible Future Improvements
 
-* Growing beyond a single reserved arena with multiple managed blocks and host-side block management.
+* support for multiple allocation arenas depending on e.g. the allocation size.
 
 * Extending the stress tests to longer randomized runs and optional host-only builds.
 
