@@ -440,9 +440,10 @@ namespace GPUTools
 
     /**
      * Activate reserved arena pages. The default growth quantum is used unless
-     * minpages requires a larger step. PTE/region metadata is initialized, but
-     * page data and page mask areas are deliberately not touched; PAGE::init()
-     * runs when a page is first used for chunked allocation.
+     * minpages requires a larger step. PTE/region metadata was zeroed eagerly
+     * during construction, so growth only advances the active high-water mark.
+     * Page data and page mask areas remain untouched; PAGE::init() runs when a
+     * page is first used for chunked allocation.
      */
     __host__ __device__ bool growArena(uint minpages = 0)
     {
@@ -468,10 +469,6 @@ namespace GPUTools
         SWatomicExch((uint*)&_growlock, 0u);
         return false;
       }
-      for(uint p = start; p < end; ++p)
-        _ptes[p].init();
-      for(uint r = start/regionsize; r < end/regionsize; ++r)
-        _regions[r] = 0;
       SWthreadfence_system();
       SWatomicExch((uint*)&_numpages, end);
       SWatomicMax((uint*)&_firstFreePageBased, end - 1);
@@ -983,11 +980,13 @@ namespace GPUTools
 
       threads = threads*blocks;
 
-      // Only metadata for the initially active pages is initialized. Page data
-      // and the hierarchy mask area stay untouched until first use.
-      for(uint i = linid; i < initialpages; i+= threads)
+      // Zero all PTE and region metadata eagerly. This is small compared with
+      // the page data and lets growth publish a new high-water mark without a
+      // serial per-page initialization loop. Page data and hierarchy masks stay
+      // untouched until first use.
+      for(uint i = linid; i < maxpages; i+= threads)
         ptes[i].init();
-      for(uint i = linid; i < initialregions; i+= threads)
+      for(uint i = linid; i < maxregions; i+= threads)
         regions[i] = 0;
 
       if(linid == 0)

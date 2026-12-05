@@ -174,9 +174,10 @@ The managed arena reserves `maxArenaBytes`, while only the pages corresponding
 to `initialBytes` are active at construction.
 
 The active-page map is a simple high-water mark, `_numpages`; `_maxpages` is the
-fixed arena limit. Pages `[0, _numpages)` have initialized PTE and region
-metadata. Pages `[_numpages, _maxpages)` are reserved virtual address space with
-no metadata. Growth is contiguous, so no separate page bitmap is needed.
+fixed arena limit. Pages `[0, _numpages)` are active, and pages
+`[_numpages, _maxpages)` are reserved. PTE and region metadata for the whole
+arena is zeroed eagerly at construction, so growth only advances the
+high-water mark. Growth is contiguous, so no separate page bitmap is needed.
 
 Page data and hierarchy mask areas are deliberately **not** initialized during
 construction. A newly activated page has `_ptes[p].chunksize == 0`; the first
@@ -188,13 +189,14 @@ behavior.
 
 `grow()` activates the next quantum on the host. Device allocations also grow
 the active range automatically when an allocation cannot find room. Growth
-initializes PTE/region metadata for the new contiguous range and publishes
-`_numpages` with a system fence; page data is still left untouched. The arena is
-a hard upper bound: once `_numpages == _maxpages`, allocation returns `nullptr`.
+publishes the new `_numpages` high-water mark with a system fence; because PTE
+and region metadata was pre-zeroed, growth does not need a per-page metadata
+loop. Page data is still left untouched. The arena is a hard upper bound: once
+`_numpages == _maxpages`, allocation returns `nullptr`.
 A larger heap requires multiple blocks or a larger arena.
 
-Relevant tests are `ArenaLazyGrowth`, `ArenaDeviceGrowth`, and
-`ArenaValidation`.
+Relevant tests are `ArenaLazyGrowth`, `ArenaDeviceGrowth`,
+`ArenaLargePageAllocationGrowth`, and `ArenaValidation`.
 
 Note that lazy physical backing is not an API guarantee of
 `cudaMallocManaged`: on systems with concurrent managed access the driver *may*

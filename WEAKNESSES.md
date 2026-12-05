@@ -169,6 +169,8 @@ bounded and contiguous:
 - no second block;
 - no fallback to a smaller reservation if the maximum cannot be allocated;
 - growth quantum is the initial page count, initialized by one thread;
+- PTE/region metadata is zeroed eagerly at construction, so growth is a
+  high-water-mark publication rather than a per-page metadata loop;
 - large page-based requests grow by at least their required page count, but
   growth remains bounded by `_maxpages`;
 - `_numpages` is a high-water mark, so non-contiguous reclamation would require
