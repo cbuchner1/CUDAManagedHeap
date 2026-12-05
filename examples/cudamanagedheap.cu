@@ -235,9 +235,9 @@ void runExampleOnHost(int cuda_device)
 
   // sanity check on output_pp and *output_pp
   assert(output_pp != nullptr);
-  assert(output_pp->size() == 2);
-  assert((*output_pp)[0] == 4);
-  assert((*output_pp)[1] == 5);
+  assert((*output_pp)->size() == 2);
+  assert((**output_pp)[0] == 4);
+  assert((**output_pp)[1] == 5);
 
   printf("(*output_pp)->size() = %d\n", (int)(*output_pp)->size());
   for (int i=0; i < (*output_pp)->size(); ++i)
