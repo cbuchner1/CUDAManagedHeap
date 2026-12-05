@@ -339,6 +339,34 @@ namespace GPUTools
     }
 
     /**
+     * resetPageIfEmpty resets an empty page under the page-fill lock.
+     * A failed allocation probe can race with the last free and leave the page
+     * with count 0 but a non-zero chunksize; both the free path and the failed
+     * probe path call this helper.
+     */
+    __host__ __device__ inline void resetPageIfEmpty(uint page)
+    {
+      // The count field doubles as the page lock. An allocation may observe
+      // chunksize == 0 while the lock is held and reformat the page before the
+      // lock is released; in that case the page is empty again after unlocking,
+      // so retry the reset.
+      for(uint attempt = 0; attempt < 8; ++attempt)
+      {
+        uint old = SWatomicCAS((uint*)&_ptes[page].count, 0u, pagesize);
+        if(old != 0)
+          return;
+        _page[page].init();
+        _ptes[page].chunksize = 0;
+        __threadfence_system();
+        SWatomicSub((uint*)&_ptes[page].count, pagesize);
+        if(SWatomicLoad((uint*)&_ptes[page].count) == 0u &&
+           SWatomicLoad((uint*)&_ptes[page].chunksize) != 0u)
+          continue;
+        return;
+      }
+    }
+
+    /**
      * tryUsePage tries to use the page for the allocation request
      * @param page the page to use
      * @param chunksize the chunksize of the page
@@ -347,6 +375,9 @@ namespace GPUTools
     __host__ __device__ inline void* tryUsePage(uint page, uint chunksize)
     {
       void* chunk_ptr = NULL;
+      // A page with a count of at least pagesize is being reset.
+      if(SWatomicLoad((uint*)&_ptes[page].count) >= pagesize)
+        return NULL;
       //increase the fill level
       uint filllevel = SWatomicAdd((uint*)&(_ptes[page].count), 1u);
       //recheck chunk size (it could be that the page got freed in the meanwhile...)
@@ -373,7 +404,13 @@ namespace GPUTools
 
       //this one is full/not usable
       if(chunk_ptr == NULL)
+      {
         SWatomicSub((uint*)&(_ptes[page].count), 1u);
+        // A failed probe may have raced with the last free; if it left the
+        // page empty, perform the same reset check as the free path.
+        if(resetfreedpages)
+          resetPageIfEmpty(page);
+      }
 
       return chunk_ptr;
     }
@@ -410,7 +447,8 @@ namespace GPUTools
                   void * res = tryUsePage(ptetry, chunksize);
                   if(res != 0)  return res;
                 }
-                else if(chunksize == 0)
+                else if(chunksize == 0 &&
+                        SWatomicLoad((uint*)&_ptes[ptetry].count) == 0u)
                 {
                   //lets open up a new page
                   //it is already padded
@@ -486,22 +524,10 @@ namespace GPUTools
 
       if(resetfreedpages)
       {
-        if(oldfilllevel == 1)
-        {
-          //this page now got free!
-          // -> try lock it
-          uint old = SWatomicCAS((uint*)&_ptes[page].count, 0u, pagesize);
-          if(old == 0)
-          {
-            //clean the bits for the hierarchy
-            _page[page].init();
-            //remove chunk information
-            _ptes[page].chunksize = 0;
-            __threadfence_system();
-            //unlock it
-            SWatomicSub((uint*)&_ptes[page].count, pagesize);
-          }
-        }
+        // If this free left the page empty, try to lock and reset it. If a
+        // concurrent probe temporarily raised the count, that probe's failure
+        // path performs the same check.
+        resetPageIfEmpty(page);
       }
 
       //meta information counters ... should not be changed by too many threads, so..
