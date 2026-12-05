@@ -169,10 +169,14 @@ namespace GPUTools
         //TODO: we can speed this up for pages being freed, because we know the
         //chunksize used before (these bits must be zero again)
 
-        //init the entire data which can hold bitfields
-        uint max_bits = std::min(32u*32u,pagesize/minChunkSize1);
-        uint max_entries = GPUTools::divup<uint>(max_bits/8,sizeof(uint))*sizeof(uint);
-        uint* write = (uint*)(data+(pagesize-max_entries));
+        // The hierarchy bitfields live at the end of the page, but their exact
+        // offset depends on the chunk size. Clear all 32 segment masks plus the
+        // largest possible slack of a hierarchical chunk, so every valid layout
+        // is covered (not only one where the masks end exactly at pagesize).
+        uint clear_bytes = 32u*sizeof(uint) + HierarchyThreshold + 2u*sizeof(uint);
+        clear_bytes = std::min(clear_bytes, pagesize);
+        clear_bytes = GPUTools::divup<uint>(clear_bytes, sizeof(uint))*sizeof(uint);
+        uint* write = (uint*)(data+(pagesize-clear_bytes));
         while(write < (uint*)(data + pagesize))
           *write++ = 0;
       }
