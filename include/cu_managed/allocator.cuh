@@ -36,6 +36,10 @@
 #include <stdint.h>
 #include <stdio.h>
 
+#ifndef __CUDA_ARCH__
+#include <thread>
+#endif
+
 // Test/integration builds may override the configured minimum chunk size.
 #ifndef CMH_MIN_CHUNK_SIZE
 #define CMH_MIN_CHUNK_SIZE 0x10
@@ -438,6 +442,26 @@ namespace GPUTools
       return SWatomicLoad((uint*)&_numpages);
     }
 
+    enum class GrowResult
+    {
+      Grown,
+      AtCapacity,
+      Contended
+    };
+
+    static constexpr uint maxGrowthSpins = 256;
+
+    __host__ __device__ static void growthBackoff(uint spin)
+    {
+#if defined(__CUDA_ARCH__)
+      const unsigned ns = spin < 8 ? (1u << spin) : 256u;
+      __nanosleep(ns);
+#else
+      (void)spin;
+      std::this_thread::yield();
+#endif
+    }
+
     /**
      * Activate reserved arena pages. The default growth quantum is used unless
      * minpages requires a larger step. PTE/region metadata was zeroed eagerly
@@ -445,17 +469,17 @@ namespace GPUTools
      * Page data and page mask areas remain untouched; PAGE::init() runs when a
      * page is first used for chunked allocation.
      */
-    __host__ __device__ bool growArena(uint minpages = 0)
+    __host__ __device__ GrowResult growArena(uint minpages = 0)
     {
       if(activePages() >= _maxpages)
-        return false;
+        return GrowResult::AtCapacity;
       if(SWatomicCAS((uint*)&_growlock, 0u, 1u) != 0u)
-        return false;
+        return GrowResult::Contended;
       uint start = SWatomicLoad((uint*)&_numpages);
       if(start >= _maxpages)
       {
         SWatomicExch((uint*)&_growlock, 0u);
-        return false;
+        return GrowResult::AtCapacity;
       }
       uint quantum = _growthpages != 0 ? _growthpages : regionsize;
       if(minpages > quantum)
@@ -467,13 +491,13 @@ namespace GPUTools
       if(end <= start)
       {
         SWatomicExch((uint*)&_growlock, 0u);
-        return false;
+        return GrowResult::AtCapacity;
       }
       SWthreadfence_system();
       SWatomicExch((uint*)&_numpages, end);
       SWatomicMax((uint*)&_firstFreePageBased, end - 1);
       SWatomicExch((uint*)&_growlock, 0u);
-      return true;
+      return GrowResult::Grown;
     }
 
     /**
@@ -764,31 +788,41 @@ namespace GPUTools
       if(res != 0)
         return res;
 
-      // Page-based requests grow by at least the number of pages they need, so
-      // one large allocation is not limited to a fixed number of growth
-      // quanta. Concurrent growers may publish a larger active range, so retry
-      // whenever the high-water mark changed even if this thread did not win
-      // the grow lock.
+      // Page-based requests grow by at least the number of pages they need.
+      // Chunked requests need at least one fresh page but still use the normal
+      // growth quantum to amortize metadata initialization. Concurrent growers
+      // publish a larger active range; if one holds the growth lock, back off
+      // and retry instead of treating that as an exhausted growth budget.
       const bool pagebased = bytes >= pagesize;
-      const uint requiredpages = pagebased ? divup(bytes, pagesize) : 0;
+      const uint requiredpages = pagebased ? divup(bytes, pagesize) : 1;
       if(pagebased && requiredpages > _maxpages)
         return 0;
-      for(uint attempt = 0; attempt < 8; ++attempt)
+
+      uint spins = 0;
+      for(;;)
       {
         uint before = activePages();
-        bool grew = growArena(requiredpages);
+        GrowResult growResult = growArena(requiredpages);
         uint after = activePages();
-        res = (bytes < pagesize) ? allocChunked(bytes) : allocPageBased(bytes);
+        res = pagebased ? allocPageBased(bytes) : allocChunked(bytes);
         if(res != 0)
           return res;
-        if(!grew && after == before)
+
+        if(growResult == GrowResult::AtCapacity || after >= _maxpages)
+          return 0;
+
+        if(growResult == GrowResult::Contended && after == before)
         {
-          if(after >= _maxpages)
-            break;
-          // Another thread is growing the arena; retry briefly.
+          if(++spins >= maxGrowthSpins)
+            return 0;
+          growthBackoff(spins);
+          continue;
         }
+
+        // A grower made progress or another thread published pages; retry
+        // without counting this as contention.
+        spins = 0;
       }
-      return 0;
     }
 
     /**
@@ -1173,7 +1207,7 @@ namespace GPUTools
   template<uint pagesize, uint accessblocks, uint regionsize, uint wastefactor,  bool use_coalescing, bool resetfreedpages>
   __host__ bool ManagedHeap<pagesize,accessblocks,regionsize,wastefactor,use_coalescing,resetfreedpages>::grow()
   {
-    return growArena();
+    return growArena() == GrowResult::Grown;
   }
 
   template<uint pagesize, uint accessblocks, uint regionsize, uint wastefactor,  bool use_coalescing, bool resetfreedpages>
