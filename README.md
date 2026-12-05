@@ -20,6 +20,9 @@ from the \<atomic\> header.
 See [PAPER_DIFFERENCES.md](PAPER_DIFFERENCES.md) for where this implementation differs from the
 ScatterAlloc paper and which differences were inherited from the HZDR fork.
 
+Known structural, concurrency, performance, and API weaknesses—together with
+hardening guidance—are documented in [WEAKNESSES.md](WEAKNESSES.md).
+
 
 ## Configuration: page size and minimum chunk size
 
