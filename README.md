@@ -259,6 +259,34 @@ cmake --build build -j"${JOBS:?set JOBS}"
 ctest --test-dir build --output-on-failure
 ```
 
+### Global device `new`/`delete` example
+
+[examples/cudamanagedheap_newdelete.cuh](examples/cudamanagedheap_newdelete.cuh)
+redirects device `new`/`delete` to one global managed heap in every
+translation unit that includes it. It requires relocatable device code and
+device linking; the CMake target sets `CUDA_SEPARABLE_COMPILATION ON`:
+
+```sh
+cmake --build --preset nvcc --target cudamanagedheap_newdelete
+./build/nvcc/cudamanagedheap_newdelete
+
+cmake --build --preset clang --target cudamanagedheap_newdelete
+./build/clang/cudamanagedheap_newdelete
+```
+
+The example has three CUDA translation units and verifies that allocations made
+by `new` in all of them come from the same heap.
+
+For Clang, `llvm-offload-binary` must be on `PATH` at build time; it is part of
+the `llvm-22` package. The Clang target also launches its kernels through host
+`cudaLaunchKernel` wrappers in their defining translation units. With the
+current Clang 22/23 CUDA toolchains, a cross-translation-unit `<<<>>>` launch
+fails in `nvlink` even though the shared `new`/`delete` mechanism itself works.
+
+All TUs must use the same heap configuration (`CMH_NEWDELETE_HEAPARGS`), and
+`cudamanagedheap_newdelete::initHeap()` must be called before any kernel uses
+`new`/`delete`.
+
 GPU tests are marked with a `gpu` resource lock and `RUN_SERIAL`, so CTest runs
 them one at a time. Choose `CPUS`, `JOBS`, and `TEST_CPU_THREADS` for the machine
 or power budget; there is no built-in upper limit beyond the active affinity
