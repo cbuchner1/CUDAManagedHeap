@@ -17,6 +17,9 @@ The alloc() and dealloc() members can also be called by host code. System wide a
 in CUDA code to allow the CPU and GPU access the heap concurrently. The host side uses operations
 from the \<atomic\> header.
 
+See [PAPER_DIFFERENCES.md](PAPER_DIFFERENCES.md) for where this implementation differs from the
+ScatterAlloc paper and which differences were inherited from the HZDR fork.
+
 
 ## Configuration: page size and minimum chunk size
 
@@ -40,7 +43,7 @@ wastefactor > 0
 dataAlignment is a power of two
 ```
 
-For a supported page size (at most 128 KiB), the smallest legal minimum chunk
+For a legal page size (at most 128 KiB), the smallest legal minimum chunk
 size is therefore
 
 ```text
@@ -56,7 +59,7 @@ c_min = max(16, round_up_16(ceil((pagesize - 128) / 1024)))
 | 64 KiB    | 64 B                    | 32       | 1022        | 65,664 B                      |
 | 128 KiB   | 128 B                   | 32       | 1023        | 131,072 B                     |
 
-The table lists the **smallest** legal chunk size for each supported page size;
+The table lists the **smallest** legal chunk size for each legal page size;
 larger chunk sizes also compile. The last column is the largest page size that
 still fits into 32 segments for that minimum chunk size, capped at 128 KiB. (For
 a 128 B minimum the hierarchy alone would allow 131,200 B, but page sizes above
@@ -64,10 +67,19 @@ a 128 B minimum the hierarchy alone would allow 131,200 B, but page sizes above
 is the largest power-of-two page with a 16 B minimum, and 32 KiB requires at
 least a 32 B minimum.
 
+These are hierarchy-legal combinations. The default and validated configuration
+is 16 KiB/16 B. **64 KiB is safe to use with the current code provided
+`minChunkSize1` is 64 B.** The earlier 64 KiB/16 B configuration was an
+experimental local change (never an upstream page size); it exceeded the
+32-segment hierarchy and caused instability. With 64 B minimum chunks, 64 KiB
+fits the 32-segment/1024-chunk design and is accepted by the compile-time
+checks. It is not the default and quadruples the minimum allocation size.
+
 The default configuration and the example/unit-test configuration use 16 KiB
-pages with a 16 B minimum. To use 32 KiB pages, set `minChunkSize1` to `0x20`
-and the page size (`HEAPARGS` or the `ManagedHeap<>` template argument) to
-`32768`.
+pages with a 16 B minimum. The 16 KiB default is specific to CUDAManagedHeap;
+the original TU Graz 1.0.1 code and the HZDR fork defaulted to 4 KiB. To use
+32 KiB pages, set `minChunkSize1` to `0x20` and the page size (`HEAPARGS` or the
+`ManagedHeap<>` template argument) to `32768`.
 
 ### Practical pool constraints
 
