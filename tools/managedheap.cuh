@@ -120,9 +120,35 @@ namespace GPUTools
   public:
 #endif
     static const uint minChunkSize0 = pagesize/(32*32);
-    static const uint minChunkSize1 = 0x10;
+    static const uint minChunkSize1 = 0x10; // configured minimum; see README.md
     static const uint dataAlignment = 0x10; //needs to be power of two!
     static const uint HierarchyThreshold =  (pagesize - 2*sizeof(uint))/33;
+
+    // The page usage table has a 32-bit segment bitmask and each segment has a
+    // 32-bit chunk bitmask. A page supports at most 32 segments, each holding
+    // up to 32 chunks plus one 32-bit mask. Check that the configured page size
+    // and minimum chunk size fit this hierarchy.
+    static_assert(minChunkSize1 >= dataAlignment,
+                  "ManagedHeap: minChunkSize1 must be at least dataAlignment");
+    static_assert(minChunkSize1 % dataAlignment == 0,
+                  "ManagedHeap: minChunkSize1 must be a multiple of dataAlignment");
+    static_assert(pagesize % dataAlignment == 0,
+                  "ManagedHeap: pagesize must be a multiple of dataAlignment");
+    static_assert(pagesize >= minChunkSize1,
+                  "ManagedHeap: pagesize must be at least minChunkSize1");
+    static_assert(pagesize <= 32u * (32u * minChunkSize1 + sizeof(uint)),
+                  "ManagedHeap: pagesize is too large for the configured "
+                  "minChunkSize1 and the 32x32 page hierarchy");
+    static_assert(pagesize <= 128u*1024u,
+                  "ManagedHeap: pagesize must not exceed 128 KiB");
+    static_assert(accessblocks > 0,
+                  "ManagedHeap: accessblocks must be greater than zero");
+    static_assert(regionsize > 0,
+                  "ManagedHeap: regionsize must be greater than zero");
+    static_assert(wastefactor > 0,
+                  "ManagedHeap: wastefactor must be greater than zero");
+    static_assert((dataAlignment & (dataAlignment - 1)) == 0,
+                  "ManagedHeap: dataAlignment must be a power of two");
 
     //this are the parameters for hashing
     //the values have not been fully evaluated yet, so altering them
