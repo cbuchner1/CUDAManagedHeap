@@ -211,12 +211,28 @@ namespace GPUTools
      */
     __host__ __device__ inline uint nextspot(uint bitfield, uint spot, uint spots)
     {
-      //wrap around the bitfields from the current spot to the left
-      bitfield = ((bitfield >> (spot + 1)) | (bitfield << (spots - (spot + 1))))&((1<<spots)-1);
-      //compute the step from the current spot in the bitfield
-      uint step = __ffs(~bitfield);
-      //and return the new spot
-      return (spot + step) % spots;
+      // spots == 32 is the largest hierarchy (a full 32-bit segment map). In
+      // that case the wrap rotation below shifts a 32-bit value by 32, which is
+      // undefined behaviour, so use a 64-bit intermediate. For smaller fields
+      // the 32-bit path is equivalent.
+      uint freebits;
+      if(spots == 32)
+      {
+        uint64_t bits = bitfield;
+        bits = (bits >> (spot + 1)) | (bits << (31 - spot));
+        bits &= 0xFFFFFFFFu;
+        freebits = (uint)~bits;
+      }
+      else
+      {
+        uint bits = (bitfield >> (spot + 1)) |
+                    (bitfield << (spots - (spot + 1)));
+        bits &= (1u << spots) - 1;
+        freebits = (~bits) & ((1u << spots) - 1);
+      }
+      uint step = __ffs(freebits);
+      // no free spot: keep the current position (the caller handles failure)
+      return step ? (spot + step) % spots : spot;
     }
 
     /**
@@ -231,7 +247,7 @@ namespace GPUTools
       uint spot = randInit() % spots;
       for(;;)
       {
-        uint mask = 1 << spot;
+        uint mask = 1u << spot;
         uint old = SWatomicOr(bitfield, mask);
         if( (old & mask) == 0)
           return spot;
@@ -256,7 +272,7 @@ namespace GPUTools
       uint segments = fullsegments + (additional_chunks > 0 ? 1 : 0);
       uint spot = randInit() % segments;
       uint mask = SWatomicLoad((uint*)&_ptes[page].bitmask);
-      if((mask & (1 << spot)) != 0)
+      if((mask & (1u << spot)) != 0)
         spot = nextspot(mask, spot, segments);
       uint tries = segments - __popc(mask);
       uint* onpagemasks = (uint*)(_page[page].data + chunksize*(fullsegments*32 + additional_chunks));
