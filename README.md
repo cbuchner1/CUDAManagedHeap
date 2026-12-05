@@ -183,7 +183,9 @@ Page data and hierarchy mask areas are deliberately **not** initialized during
 construction. A newly activated page has `_ptes[p].chunksize == 0`; the first
 chunked allocation takes the page's count lock, calls `PAGE::init()` for that
 page only, publishes the chunk size, and then allocates the chunk. Page-based
-allocations use the page data directly. This avoids touching every page in a
+allocations use the page data directly. `PAGE::init()` clears the hierarchy-mask
+tail of the page, not the user data; allocated page memory remains
+uninitialized, as with ordinary `new`. This avoids touching every page in a
 large arena and leaves the physical backing to the managed-memory first-touch
 behavior.
 

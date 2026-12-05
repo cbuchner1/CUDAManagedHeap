@@ -218,10 +218,13 @@ namespace GPUTools
         // is covered (not only one where the masks end exactly at pagesize).
         uint clear_bytes = 32u*sizeof(uint) + HierarchyThreshold + 2u*sizeof(uint);
         clear_bytes = std::min(clear_bytes, pagesize);
-        clear_bytes = GPUTools::divup<uint>(clear_bytes, sizeof(uint))*sizeof(uint);
-        uint* write = (uint*)(data+(pagesize-clear_bytes));
-        while(write < (uint*)(data + pagesize))
-          *write++ = 0;
+        constexpr uint vectorWidth = sizeof(uint4);
+        clear_bytes = (clear_bytes + vectorWidth - 1) & ~(vectorWidth - 1);
+        uint4* write = (uint4*)(data + (pagesize - clear_bytes));
+        uint4* end = (uint4*)(data + pagesize);
+        const uint4 zero = make_uint4(0, 0, 0, 0);
+        while(write < end)
+          *write++ = zero;
       }
     };
 
@@ -763,10 +766,11 @@ namespace GPUTools
      */
     __host__ __device__ void deallocPageBased(void* mem, uint page, uint bytes)
     {
+        (void)mem;
         uint pages = divup(bytes,pagesize);
-        for(uint p = page; p < page+pages; ++p)
-          _page[p].init();
-        SWthreadfence_system();
+        // Page-based allocations do not use the hierarchy masks. Leave them
+        // stale here; the first subsequent chunked use formats the page with
+        // PAGE::init() under the PTE count lock before publishing a chunk size.
         for(uint p = page; p < page+pages; ++p)
           SWatomicCAS((uint*)&_ptes[p].chunksize, bytes, 0u);
         SWatomicMax((uint*)&_firstFreePageBased, page+pages-1);
