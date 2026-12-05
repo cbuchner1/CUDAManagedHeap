@@ -1,33 +1,55 @@
 cmake_minimum_required(VERSION 3.20)
 
-# Use clang for all languages. clang 20 or newer is required; tested with 20 and 22.
-set(CMAKE_C_COMPILER clang)
-set(CMAKE_CXX_COMPILER clang++)
-set(CMAKE_CUDA_COMPILER clang++)
+# Defaults for a plain configure. CMake presets override these per build tree.
+if(NOT CMAKE_C_COMPILER)
+  set(CMAKE_C_COMPILER clang)
+endif()
+if(NOT CMAKE_CXX_COMPILER)
+  set(CMAKE_CXX_COMPILER clang++)
+endif()
+if(NOT CMAKE_CUDA_COMPILER)
+  set(CMAKE_CUDA_COMPILER clang++)
+endif()
 
 # CUDA specific settings
 set(CMAKE_CUDA_ARCHITECTURES 70)
-set(CMAKE_CUDA_FLAGS "${CMAKE_CUDA_FLAGS} -Wno-unknown-cuda-version")
 
 # use RelWithDebInfo build type
 set(CMAKE_BUILD_TYPE RelWithDebInfo)
 
-# set language standards to C++23
-set(CMAKE_CXX_STANDARD 23)
-set(CMAKE_CUDA_STANDARD 23)
+# Both toolchains support C++20. nvcc 12.9 does not support C++23.
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CUDA_STANDARD 20)
+set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 
 project(cudamanagedheap LANGUAGES CUDA CXX)
 
-# The C++ and CUDA compilers must both be clang 20 or newer.
+# clang is used for C++ and may be used for CUDA; nvcc is supported as the CUDA
+# compiler. Configuration-specific settings live in CMakePresets.json.
 if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR CMAKE_CXX_COMPILER_VERSION VERSION_LESS 20)
   message(FATAL_ERROR
     "clang 20 or newer is required for C++. Found "
     "${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION} at ${CMAKE_CXX_COMPILER}.")
 endif()
-if(NOT CMAKE_CUDA_COMPILER_ID STREQUAL "Clang" OR CMAKE_CUDA_COMPILER_VERSION VERSION_LESS 20)
+if(CMAKE_CUDA_COMPILER_ID STREQUAL "Clang")
+  if(CMAKE_CUDA_COMPILER_VERSION VERSION_LESS 20)
+    message(FATAL_ERROR
+      "clang 20 or newer is required for CUDA. Found clang "
+      "${CMAKE_CUDA_COMPILER_VERSION} at ${CMAKE_CUDA_COMPILER}.")
+  endif()
+  set(CMAKE_CUDA_FLAGS "${CMAKE_CUDA_FLAGS} -Wno-unknown-cuda-version")
+elseif(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
+  # nvcc supports C++20 in the tested CUDA 12.9 toolchain. Its host compiler is
+  # selected separately by CMAKE_CUDA_HOST_COMPILER / the preset.
+  # Allow the standard-library min/max used in host/device code.
+  set(CMAKE_CUDA_FLAGS "${CMAKE_CUDA_FLAGS} --expt-relaxed-constexpr")
+  set(CMAKE_CUDA_FLAGS "${CMAKE_CUDA_FLAGS} -Wno-deprecated-gpu-targets")
+else()
   message(FATAL_ERROR
-    "clang 20 or newer is required for CUDA. Found "
-    "${CMAKE_CUDA_COMPILER_ID} ${CMAKE_CUDA_COMPILER_VERSION} at ${CMAKE_CUDA_COMPILER}.")
+    "Unsupported CUDA compiler: ${CMAKE_CUDA_COMPILER_ID} "
+    "${CMAKE_CUDA_COMPILER_VERSION} at ${CMAKE_CUDA_COMPILER}. "
+    "Supported compilers are clang++ and nvcc.")
 endif()
 
 include(FetchContent)
@@ -57,7 +79,8 @@ function(add_managedheap_test target pagesize minchunk accessblocks regionsize w
         CMH_TEST_RESET_FREEDPAGES=${resetfreedpages})
     target_link_libraries(${target} PRIVATE gtest Threads::Threads)
     target_include_directories(${target} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-    gtest_discover_tests(${target} TEST_PREFIX "${target}." PROPERTIES RESOURCE_LOCK gpu RUN_SERIAL TRUE)
+    gtest_discover_tests(${target} TEST_PREFIX "${target}." PROPERTIES RESOURCE_LOCK gpu RUN_SERIAL TRUE
+        DISCOVERY_MODE PRE_TEST)
 endfunction()
 
 add_managedheap_test(test_managedheap          16384 0x10 8 16 2 true  true)

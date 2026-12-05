@@ -229,7 +229,29 @@ then left empty but still formatted. The fix is in
 `tools/managedheap.cuh` (`resetPageIfEmpty` and the failed-probe/free paths), and
 `RandomChurnOnDevice` is the regression test.
 
-### Build and run
+### Compiler configurations
+
+The repository has two CMake presets, each with its own build directory:
+
+```sh
+# Clang 20+ as both the C++ and CUDA compiler, C++20
+cmake --preset clang
+cmake --build --preset clang
+ctest --preset clang --output-on-failure
+
+# Clang C++20 host code with nvcc as the CUDA compiler
+cmake --preset nvcc
+cmake --build --preset nvcc
+ctest --preset nvcc --output-on-failure
+```
+
+The build directories are `build/clang` and `build/nvcc`. The `nvcc` preset uses
+`g++` as nvcc's host compiler; adjust `CMAKE_CUDA_HOST_COMPILER` in
+`CMakePresets.json` if a different host compiler is required. Both
+configurations use C++20 because the tested CUDA 12.9 nvcc supports up to
+`-std=c++20`.
+
+A plain configure without a preset defaults to clang:
 
 ```sh
 cmake -S . -B build
@@ -286,11 +308,10 @@ The original TU Graz test and benchmarking suite is not available; the
 parameterized suite described above is the current correctness and stress test
 set for this fork.
 
-Also note that the build requires clang 20 or newer and has been tested with clang 20 and clang 22
-as the CUDA compiler. The CMakeLists.txt uses the unversioned `clang` and `clang++` from `PATH`,
-so make sure a clang with CUDA support and C++23 support is selected, or pass an explicit compiler
-via `-DCMAKE_CUDA_COMPILER=...`. Configuration fails if the C++ or CUDA compiler is not clang 20
-or newer.
+The C++ compiler must be clang 20 or newer. The CUDA compiler can be clang 20+
+or nvcc; both are exercised by the `clang` and `nvcc` presets. The tested nvcc
+is CUDA 12.9, which supports C++20 (not C++23). A plain configure defaults to
+clang; use the presets (or pass `CMAKE_CUDA_COMPILER` explicitly) to choose nvcc.
 
 
 ## Possible Future Improvemenets
