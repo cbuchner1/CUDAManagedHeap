@@ -433,8 +433,15 @@ cu_managed_object(my_app)
 ```
 
 The helper enables RDC/device linking and the Clang offload tool check. The
-Object base does not install global device `new`/`delete`; only derived
-class-specific allocation is redirected. The allocator uses the configured heap alignment
+`Object` base does not install global device `new`/`delete`; only derived
+class-specific allocation is redirected. Host and device allocation,
+cross-deletion, scalar `new`/`delete`, and `new[]`/`delete[]` are supported.
+`initHeap()` must run before either host or device construction.
+
+`Object` has a protected, non-virtual destructor, so objects must be deleted
+through their concrete type; deleting through an `Object*` is intentionally
+rejected. A derived destructor must be accessible (the example declares a
+public one). Allocation alignment follows the configured heap alignment
 (`CMH_DATA_ALIGNMENT`, default 16 bytes).
 
 The complete example is
