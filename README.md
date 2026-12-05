@@ -142,8 +142,11 @@ Other practical points:
 Note that the unit tests I added are very bare-bones, as I do not have access to the original test and
 benchmarking suite done by the authors at TU Graz.
 
-Also note that my main test environment is using clang++-20 as the CUDA compiler. The CMakeLists.txt may
-require some modifications to work with other compilers
+Also note that the build requires clang 20 or newer and has been tested with clang 20 and clang 22
+as the CUDA compiler. The CMakeLists.txt uses the unversioned `clang` and `clang++` from `PATH`,
+so make sure a clang with CUDA support and C++23 support is selected, or pass an explicit compiler
+via `-DCMAKE_CUDA_COMPILER=...`. Configuration fails if the C++ or CUDA compiler is not clang 20
+or newer.
 
 
 ## Possible Future Improvemenets

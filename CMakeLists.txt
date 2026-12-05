@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
 
-# Use clang-20 for all languages
-set(CMAKE_C_COMPILER clang-20)
-set(CMAKE_CXX_COMPILER clang++-20)
-set(CMAKE_CUDA_COMPILER clang++-20)
+# Use clang for all languages. clang 20 or newer is required; tested with 20 and 22.
+set(CMAKE_C_COMPILER clang)
+set(CMAKE_CXX_COMPILER clang++)
+set(CMAKE_CUDA_COMPILER clang++)
 
 # CUDA specific settings
 set(CMAKE_CUDA_ARCHITECTURES 70)
@@ -17,6 +17,18 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CUDA_STANDARD 23)
 
 project(cudamanagedheap LANGUAGES CUDA CXX)
+
+# The C++ and CUDA compilers must both be clang 20 or newer.
+if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR CMAKE_CXX_COMPILER_VERSION VERSION_LESS 20)
+  message(FATAL_ERROR
+    "clang 20 or newer is required for C++. Found "
+    "${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION} at ${CMAKE_CXX_COMPILER}.")
+endif()
+if(NOT CMAKE_CUDA_COMPILER_ID STREQUAL "Clang" OR CMAKE_CUDA_COMPILER_VERSION VERSION_LESS 20)
+  message(FATAL_ERROR
+    "clang 20 or newer is required for CUDA. Found "
+    "${CMAKE_CUDA_COMPILER_ID} ${CMAKE_CUDA_COMPILER_VERSION} at ${CMAKE_CUDA_COMPILER}.")
+endif()
 
 include(FetchContent)
 FetchContent_Declare(
