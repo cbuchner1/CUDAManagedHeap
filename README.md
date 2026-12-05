@@ -217,7 +217,7 @@ remain part of the tested binary rather than being hidden behind a runtime
 parameter. `tests/test_managedheap.cu` uses `HEAPARGS`/`CMH_TEST_*` compile
 definitions and `CMH_MIN_CHUNK_SIZE`; CMake supplies them for every target.
 
-There are 17 configurations and 23 tests per configuration (391 CTest cases):
+There are 17 configurations and 23 tests per configuration (391 CTest cases), plus four managed-object tests (395 total):
 
 * page sizes 4, 8, 16, 32, 64, and 128 KiB (with legal minimum chunks)
 * coalescing enabled and disabled
@@ -242,6 +242,8 @@ The tests cover:
 * arena growth with an upper bound, lazy page initialization, automatic
   host/device growth, single large page-based allocations that span multiple
   growth quanta, and max-size failure
+* managed objects allocated with class-specific `new`/`delete` on host and
+  device, including host/device cross-deletion and arrays
 
 The randomized churn test found a real page-reset race: a failed allocation
 probe could keep the page count above zero while the last chunk was freed, and a
@@ -389,6 +391,48 @@ The install tree contains `include/cu_managed/` and
 implementation class remains `GPUTools::ManagedHeap`; the public alias is
 `cu_managed::Allocator`. `<cu_managed/managedheap.cuh>` is retained as a
 compatibility wrapper around `<cu_managed/allocator.cuh>`.
+
+## Managed objects
+
+`<cu_managed/object.cuh>` provides a base class for objects that should use the
+global managed heap through inherited class-specific allocation functions:
+
+```cpp
+#include <cu_managed/object.cuh>
+
+class Matrix : public cu_managed::Object
+{
+public:
+    __host__ __device__ Matrix(int rows, int cols);
+    __host__ __device__ ~Matrix();
+};
+
+cu_managed::initHeap();
+Matrix* matrix = new Matrix(64, 64);  // host or device code
+delete matrix;
+```
+
+For a target that compiles device code using `object.cuh`, use:
+
+```cmake
+cu_managed_object(my_app)
+```
+
+The helper enables RDC/device linking and the Clang offload tool check. The
+Object base does not install global device `new`/`delete`; only derived
+class-specific allocation is redirected. The allocator currently guarantees
+16-byte alignment.
+
+The complete example is
+[`examples/cudamanagedheap_object.cu`](examples/cudamanagedheap_object.cu):
+
+```sh
+cmake --build --preset nvcc --target cudamanagedheap_object
+./build/nvcc/cudamanagedheap_object
+
+cmake --build --preset clang --target cudamanagedheap_object
+./build/clang/cudamanagedheap_object
+```
 
 ## Global device `new`/`delete` example
 

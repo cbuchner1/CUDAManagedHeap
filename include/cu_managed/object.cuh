@@ -1,0 +1,89 @@
+#pragma once
+
+#include "global_heap.cuh"
+
+#include <cstddef>
+#include <cstdint>
+#include <new>
+
+namespace cu_managed
+{
+  /**
+   * Base class for objects that should be allocated from the global managed
+   * heap. Derived classes inherit the class-specific allocation functions, so
+   * `new Derived` and `delete ptr` use the managed heap automatically.
+   *
+   * The destructor is protected and non-virtual: deleting through an `Object*`
+   * is intentionally not supported. Delete through the concrete type (or add a
+   * virtual destructor in the derived hierarchy if polymorphic deletion is
+   * required).
+   *
+   * The allocator supports alignments up to 16 bytes. Over-aligned derived
+   * types are not supported by these operators.
+   *
+   * The global heap must be initialized with cu_managed::initHeap() before
+   * constructing either host or device objects. Device-side construction
+   * requires RDC/device linking.
+   */
+  class Object
+  {
+  public:
+    __host__ __device__ static void* operator new(std::size_t size)
+    {
+#if defined(__CUDA_ARCH__)
+      if(size > static_cast<std::size_t>(UINT32_MAX))
+        __trap();
+      if(deviceHeap == nullptr)
+        __trap();
+      void* ptr = deviceHeap->alloc(size == 0 ? 1u : static_cast<uint32_t>(size));
+      if(ptr == nullptr)
+        __trap();
+      return ptr;
+#else
+      if(size > static_cast<std::size_t>(UINT32_MAX))
+        throw std::bad_alloc();
+      if(hostHeap == nullptr)
+        throw std::bad_alloc();
+      void* ptr = hostHeap->alloc(size == 0 ? 1u : static_cast<uint32_t>(size));
+      if(ptr == nullptr)
+        throw std::bad_alloc();
+      return ptr;
+#endif
+    }
+
+    __host__ __device__ static void* operator new[](std::size_t size)
+    {
+      return Object::operator new(size);
+    }
+
+    __host__ __device__ static void operator delete(void* ptr) noexcept
+    {
+#if defined(__CUDA_ARCH__)
+      if(ptr != nullptr && deviceHeap != nullptr)
+        deviceHeap->dealloc(ptr);
+#else
+      if(ptr != nullptr && hostHeap != nullptr)
+        hostHeap->dealloc(ptr);
+#endif
+    }
+
+    __host__ __device__ static void operator delete[](void* ptr) noexcept
+    {
+      Object::operator delete(ptr);
+    }
+
+    __host__ __device__ static void operator delete(void* ptr, std::size_t) noexcept
+    {
+      Object::operator delete(ptr);
+    }
+
+    __host__ __device__ static void operator delete[](void* ptr, std::size_t) noexcept
+    {
+      Object::operator delete(ptr);
+    }
+
+  protected:
+    __host__ __device__ Object() {}
+    __host__ __device__ ~Object() {}
+  };
+}

@@ -43,3 +43,34 @@ function(cu_managed_heap target)
     # deferred to the final executable/shared library so multiple static
     # libraries can resolve their device symbols together.
 endfunction()
+
+function(cu_managed_object target)
+    if(NOT TARGET ${target})
+        message(FATAL_ERROR
+            "cu_managed_object: target '${target}' does not exist")
+    endif()
+
+    get_target_property(_cmh_type ${target} TYPE)
+    if(_cmh_type STREQUAL "INTERFACE_LIBRARY")
+        message(FATAL_ERROR
+            "cu_managed_object: '${target}' is an interface library; apply "
+            "this to the target that compiles the CUDA sources")
+    endif()
+
+    target_link_libraries(${target} PRIVATE cu_managed::allocator)
+    set_target_properties(${target} PROPERTIES
+        CUDA_SEPARABLE_COMPILATION ON
+    )
+
+    if(CMAKE_CUDA_COMPILER_ID STREQUAL "Clang")
+        find_program(CMH_LLVM_OFFLOAD_BINARY NAMES llvm-offload-binary)
+        if(NOT CMH_LLVM_OFFLOAD_BINARY)
+            message(FATAL_ERROR
+                "cu_managed_object: Clang RDC requires "
+                "llvm-offload-binary on PATH (it is part of the llvm-22 package).")
+        endif()
+    elseif(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
+        target_compile_options(${target} PRIVATE
+            $<$<COMPILE_LANGUAGE:CUDA>:-diag-suppress=2620>)
+    endif()
+endfunction()
