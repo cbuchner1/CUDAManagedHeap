@@ -54,12 +54,12 @@ void destroyHeap()
 {
   void* heap_p;
   delete theHeap_ph;
-  theHeap_pd = nullptr;
+  theHeap_ph = nullptr;
   CUDA_CHECKED_CALL(cudaGetSymbolAddress((void**)&heap_p, theHeap_pd));
   cudaMemcpy(heap_p, &theHeap_ph, sizeof(heap_t*), cudaMemcpyHostToDevice);
 }
 
-#ifdef __CUDACC__
+#ifdef __CUDA_ARCH__
 __device__ void* malloc(size_t t) __THROW
 {
   return theHeap_pd->alloc(t);
@@ -68,4 +68,4 @@ __device__ void  free(void* p) __THROW
 {
   theHeap_pd->dealloc(p);
 }
-#endif //__CUDACC__
+#endif //__CUDA_ARCH__

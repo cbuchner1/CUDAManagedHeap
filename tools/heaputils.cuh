@@ -179,6 +179,33 @@ inline T __host__ __device__ SWatomicLoad(T* address){
 #endif
 }
 
+inline __host__ __device__ void SWthreadfence_system()
+{
+#ifdef __CUDA_ARCH__
+  __threadfence_system();
+#else
+  std::atomic_thread_fence(std::memory_order_seq_cst);
+#endif
+}
+
+inline __host__ __device__ int SWffs(unsigned int x)
+{
+#ifdef __CUDA_ARCH__
+  return __ffs(x);
+#else
+  return x ? __builtin_ffs(x) : 0;
+#endif
+}
+
+inline __host__ __device__ int SWpopc(unsigned int x)
+{
+#ifdef __CUDA_ARCH__
+  return __popc(x);
+#else
+  return __builtin_popcount(x);
+#endif
+}
+
 #pragma clang diagnostic pop
 #endif
 

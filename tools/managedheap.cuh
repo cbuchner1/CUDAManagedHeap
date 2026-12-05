@@ -48,12 +48,12 @@ namespace GPUTools
   {
   public:
     typedef ManagedHeap<pagesize,accessblocks,regionsize,wastefactor,use_coalescing,resetfreedpages> myType;
-    static const uint _pagesize = pagesize;
-    static const uint _accessblocks = accessblocks;
-    static const uint _regionsize = regionsize;
-    static const uint _wastefactor = wastefactor;
-    static const bool _use_coalescing = use_coalescing;
-    static const bool _resetfreedpages = resetfreedpages;
+    static constexpr uint _pagesize = pagesize;
+    static constexpr uint _accessblocks = accessblocks;
+    static constexpr uint _regionsize = regionsize;
+    static constexpr uint _wastefactor = wastefactor;
+    static constexpr bool _use_coalescing = use_coalescing;
+    static constexpr bool _resetfreedpages = resetfreedpages;
 
     /**
      * Allocate the ManagedHeap object in CUDA managed memory
@@ -132,10 +132,10 @@ namespace GPUTools
 #if _DEBUG || ANALYSEHEAP
   public:
 #endif
-    static const uint minChunkSize0 = pagesize/(32*32);
-    static const uint minChunkSize1 = CMH_MIN_CHUNK_SIZE; // configured minimum; see README.md
-    static const uint dataAlignment = 0x10; //needs to be power of two!
-    static const uint HierarchyThreshold =  (pagesize - 2*sizeof(uint))/33;
+    static constexpr uint minChunkSize0 = pagesize/(32*32);
+    static constexpr uint minChunkSize1 = CMH_MIN_CHUNK_SIZE; // configured minimum; see README.md
+    static constexpr uint dataAlignment = 0x10; //needs to be power of two!
+    static constexpr uint HierarchyThreshold =  (pagesize - 2*sizeof(uint))/33;
 
     // The page usage table has a 32-bit segment bitmask and each segment has a
     // 32-bit chunk bitmask. A page supports at most 32 segments, each holding
@@ -166,10 +166,10 @@ namespace GPUTools
     //this are the parameters for hashing
     //the values have not been fully evaluated yet, so altering them
     //might strongly increase performance
-    static const uint hashingK = 38183;
-    static const uint hashingDistMP = 17497;  //128;
-    static const uint hashingDistWP = 1; //1; 2;
-    static const uint hashingDistWPRel = 1; //1; 4;
+    static constexpr uint hashingK = 38183;
+    static constexpr uint hashingDistMP = 17497;  //128;
+    static constexpr uint hashingDistWP = 1; //1; 2;
+    static constexpr uint hashingDistWPRel = 1; //1; 4;
 
     /**
      * Page Table Entry struct
@@ -280,7 +280,7 @@ namespace GPUTools
         bits &= (1u << spots) - 1;
         freebits = (~bits) & ((1u << spots) - 1);
       }
-      uint step = __ffs(freebits);
+      uint step = SWffs(freebits);
       // no free spot: keep the current position (the caller handles failure)
       return step ? (spot + step) % spots : spot;
     }
@@ -301,9 +301,9 @@ namespace GPUTools
         uint old = SWatomicOr(bitfield, mask);
         if( (old & mask) == 0)
           return spot;
-        // note: __popc(old) == spots should be sufficient,
+        // note: SWpopc(old) == spots should be sufficient,
         //but if someone corrupts the memory we end up in an endless loop in here...
-        if(__popc(old) >= spots)
+        if(SWpopc(old) >= spots)
           return -1;
         spot = nextspot(old, spot, spots);
       }
@@ -324,7 +324,7 @@ namespace GPUTools
       uint mask = SWatomicLoad((uint*)&_ptes[page].bitmask);
       if((mask & (1u << spot)) != 0)
         spot = nextspot(mask, spot, segments);
-      uint tries = segments - __popc(mask);
+      uint tries = segments - SWpopc(mask);
       uint* onpagemasks = (uint*)(_page[page].data + chunksize*(fullsegments*32 + additional_chunks));
       for(uint i = 0; i < tries; ++i)
       {
@@ -372,7 +372,7 @@ namespace GPUTools
           return;
         _page[page].init();
         _ptes[page].chunksize = 0;
-        __threadfence_system();
+        SWthreadfence_system();
         SWatomicSub((uint*)&_ptes[page].count, pagesize);
         if(SWatomicLoad((uint*)&_ptes[page].count) == 0u &&
            SWatomicLoad((uint*)&_ptes[page].chunksize) != 0u)
@@ -467,7 +467,7 @@ namespace GPUTools
         _ptes[p].init();
       for(uint r = start/regionsize; r < end/regionsize; ++r)
         _regions[r] = 0;
-      __threadfence_system();
+      SWthreadfence_system();
       SWatomicExch((uint*)&_numpages, end);
       SWatomicMax((uint*)&_firstFreePageBased, end - 1);
       SWatomicExch((uint*)&_growlock, 0u);
@@ -485,7 +485,7 @@ namespace GPUTools
       uint active = activePages();
       uint reloff = warpSize*bytes / pagesize;
       uint startpage = (bytes*hashingK + hashingDistMP*smid() + (hashingDistWP+hashingDistWPRel*reloff)*warpid() ) % pagesperblock;
-      uint maxchunksize = std::min(pagesize,std::max(wastefactor*bytes, minChunkSize1));
+      uint maxchunksize = std::min(pagesize,std::max(wastefactor*bytes, static_cast<uint>(CMH_MIN_CHUNK_SIZE)));
       uint startblock = SWatomicLoad(&_firstfreeblock);
       uint ptetry = startpage + startblock*pagesperblock;
       uint checklevel = regionsize*3/4;
@@ -518,13 +518,13 @@ namespace GPUTools
                   uint oldcount = SWatomicCAS((uint*)&_ptes[ptetry].count, 0u, pagesize);
                   if(oldcount == 0u)
                   {
-                    uint new_chunksize = std::max(bytes,minChunkSize1);
+                    uint new_chunksize = std::max(bytes, static_cast<uint>(CMH_MIN_CHUNK_SIZE));
                     uint check = SWatomicLoad((uint*)&_ptes[ptetry].chunksize);
                     if(check == 0u)
                     {
                       _page[ptetry].init();
                       SWatomicExch((uint*)&_ptes[ptetry].chunksize, new_chunksize);
-                      __threadfence_system();
+                      SWthreadfence_system();
                     }
                     SWatomicSub((uint*)&_ptes[ptetry].count, pagesize);
                     if(check == 0u)
@@ -740,7 +740,7 @@ namespace GPUTools
         uint pages = divup(bytes,pagesize);
         for(uint p = page; p < page+pages; ++p)
           _page[p].init();
-        __threadfence_system();
+        SWthreadfence_system();
         for(uint p = page; p < page+pages; ++p)
           SWatomicCAS((uint*)&_ptes[p].chunksize, bytes, 0u);
         SWatomicMax((uint*)&_firstFreePageBased, page+pages-1);
@@ -1066,7 +1066,7 @@ namespace GPUTools
       uint active = activePages();
       if(slotSize < pagesize){ // multiple slots per page
         for(uint32_t currentpage = gid; currentpage < active; currentpage += stride){
-          uint32_t maxchunksize = std::min(pagesize, std::max(minChunkSize1, wastefactor*(uint32_t)slotSize));
+          uint32_t maxchunksize = std::min(pagesize, std::max(static_cast<uint32_t>(CMH_MIN_CHUNK_SIZE), wastefactor*(uint32_t)slotSize));
           uint32_t region = currentpage/regionsize;
           uint32_t regionfilllevel = SWatomicLoad(_regions + region);
 
@@ -1074,7 +1074,7 @@ namespace GPUTools
           if(chunksize >= slotSize && chunksize <= maxchunksize){ //how many chunks left? (each chunk is big enough)
             slotcount += countFreeChunksInPage(currentpage, chunksize);
           }else if(chunksize == 0){
-            chunksize  = max((uint32_t)slotSize, minChunkSize1); //ensure minimum chunk size
+            chunksize  = max((uint32_t)slotSize, static_cast<uint32_t>(CMH_MIN_CHUNK_SIZE)); //ensure minimum chunk size
             slotcount += countFreeChunksInPage(currentpage, chunksize); //how many chunks fit in one page?
           }else{
             continue; //the chunks on this page are too small for the request :(
