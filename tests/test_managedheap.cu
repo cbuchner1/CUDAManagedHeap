@@ -9,6 +9,7 @@
 #include <cstring>
 #include <iostream>
 #include <limits>
+#include <memory>
 #include <random>
 #include <sched.h>
 #include <thread>
@@ -244,7 +245,34 @@ void hostFree(const std::vector<char*>& ptrs)
 void expectPoolRestored(size_t initial)
 {
     if (heap_t::_resetfreedpages)
-        EXPECT_EQ(initial, theHeap_ph->getAvailableBytes());
+    {
+        const size_t available = theHeap_ph->getAvailableBytes();
+        if (available != initial)
+        {
+            size_t formatted = 0, countsum = 0, zero_count = 0;
+            for (uint32_t p = 0; p < theHeap_ph->_numpages; ++p)
+            {
+                countsum += theHeap_ph->_ptes[p].count;
+                if (theHeap_ph->_ptes[p].count == 0)
+                    ++zero_count;
+                if (theHeap_ph->_ptes[p].chunksize != 0)
+                {
+                    ++formatted;
+                    if (formatted <= 8)
+                        std::cerr << "leftover page " << p
+                                  << " chunksize=" << theHeap_ph->_ptes[p].chunksize
+                                  << " count=" << theHeap_ph->_ptes[p].count
+                                  << " bitmask=" << theHeap_ph->_ptes[p].bitmask << std::endl;
+                }
+            }
+            std::cerr << "pool mismatch available=" << available
+                      << " initial=" << initial
+                      << " formatted=" << formatted
+                      << " countsum=" << countsum
+                      << " zero_count=" << zero_count << std::endl;
+        }
+        EXPECT_EQ(initial, available);
+    }
     else
         EXPECT_LE(theHeap_ph->getAvailableBytes(), initial);
 }
@@ -669,6 +697,31 @@ TEST_F(ManagedHeapTest, ArrayNewDeleteOnDevice)
     cudaFree(data);
 }
 
+__global__ void TestHeapAllocFillKernel(heap_t* heap, char** ptrs, uint32_t n, uint32_t sz, uint32_t tag)
+{
+    uint32_t stride = gridDim.x * blockDim.x;
+    for (uint32_t idx = threadIdx.x + blockIdx.x * blockDim.x; idx < n; idx += stride)
+    {
+        char* p = static_cast<char*>(heap->alloc(sz));
+        ptrs[idx] = p;
+        if (p)
+        {
+            for (uint32_t i = 0; i < sz; ++i)
+                p[i] = static_cast<char>(testPattern(idx, i, tag));
+        }
+    }
+}
+
+__global__ void TestHeapFreeKernel(heap_t* heap, char** ptrs, uint32_t n)
+{
+    uint32_t stride = gridDim.x * blockDim.x;
+    for (uint32_t idx = threadIdx.x + blockIdx.x * blockDim.x; idx < n; idx += stride)
+    {
+        heap->dealloc(ptrs[idx]);
+        ptrs[idx] = nullptr;
+    }
+}
+
 __global__ void TestPartialWarpAllocKernel(char** ptrs, uint32_t n, uint32_t tag)
 {
     uint32_t stride = gridDim.x * blockDim.x;
@@ -1043,6 +1096,108 @@ TEST_F(ManagedHeapTest, ConcurrentLargeAllocations)
 
     EXPECT_EQ(error.load(), 0);
     expectPoolRestored(initial);
+}
+
+TEST_F(ManagedHeapTest, ArenaLazyGrowth)
+{
+    const size_t initial = HEAP_SIZE;
+    const size_t maximum = 3 * HEAP_SIZE;
+    std::unique_ptr<heap_t> heap(new heap_t(initial, maximum));
+    const uint32_t ps = heap_t::_pagesize;
+
+    EXPECT_LT(heap->_numpages, heap->_maxpages);
+    EXPECT_EQ(heap->getAvailableBytes(), static_cast<size_t>(heap->_numpages) * ps);
+
+    const uint32_t initial_pages = heap->_numpages;
+    EXPECT_TRUE(heap->grow());
+    EXPECT_GT(heap->_numpages, initial_pages);
+    EXPECT_LE(heap->_numpages, heap->_maxpages);
+    EXPECT_EQ(heap->getAvailableBytes(), static_cast<size_t>(heap->_numpages) * ps);
+
+    char* p = static_cast<char*>(heap->alloc(heap_t::minChunkSize1));
+    ASSERT_NE(p, nullptr);
+    const uint32_t page =
+        static_cast<uint32_t>((p - reinterpret_cast<char*>(heap->_page)) / ps);
+    EXPECT_NE(heap->_ptes[page].chunksize, 0u);
+    heap->dealloc(p);
+    if (heap_t::_resetfreedpages)
+        EXPECT_EQ(heap->_ptes[page].chunksize, 0u);
+    else
+        // Without page reset the small chunk leaves one page formatted; use a
+        // fresh arena for the page-fill test so all pages start unformatted.
+        heap.reset(new heap_t(initial, maximum));
+
+    std::vector<char*> pages;
+    std::unordered_set<char*> seen_pages;
+    for (size_t i = 0; i < static_cast<size_t>(heap->_maxpages) + 16; ++i)
+    {
+        p = static_cast<char*>(heap->alloc(ps));
+        if (!p)
+            break;
+        EXPECT_TRUE(seen_pages.insert(p).second);
+        pages.push_back(p);
+    }
+    EXPECT_GT(pages.size(), 0u);
+    EXPECT_EQ(pages.size(), static_cast<size_t>(heap->_maxpages));
+    {
+        std::unordered_set<char*> unique_pages(pages.begin(), pages.end());
+        EXPECT_EQ(unique_pages.size(), pages.size());
+    }
+    EXPECT_EQ(heap->_numpages, heap->_maxpages);
+    EXPECT_EQ(heap->getAvailableBytes(), 0u);
+    EXPECT_EQ(heap->alloc(ps), nullptr);
+    EXPECT_FALSE(heap->grow());
+    for (char* page_ptr : pages)
+        heap->dealloc(page_ptr);
+    EXPECT_EQ(heap->getAvailableBytes(), static_cast<size_t>(heap->_maxpages) * ps);
+    char* reused = static_cast<char*>(heap->alloc(ps));
+    ASSERT_NE(reused, nullptr);
+    heap->dealloc(reused);
+    EXPECT_FALSE(heap->grow());
+}
+
+TEST_F(ManagedHeapTest, ArenaDeviceGrowth)
+{
+    const size_t initial = HEAP_SIZE;
+    const size_t maximum = 2 * HEAP_SIZE;
+    std::unique_ptr<heap_t> heap(new heap_t(initial, maximum));
+    const uint32_t ps = heap_t::_pagesize;
+    const uint32_t initial_pages = heap->_numpages;
+    EXPECT_LT(initial_pages, heap->_maxpages);
+
+    // One page per allocation forces page-based device growth without
+    // exhausting the arena through coalescing packing.
+    const uint32_t n = initial_pages + 16;
+    const uint32_t sz = ps;
+    char** d_ptrs = nullptr;
+    ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&d_ptrs), n * sizeof(char*)), cudaSuccess);
+    ASSERT_EQ(cudaMemset(d_ptrs, 0, n * sizeof(char*)), cudaSuccess);
+
+    TestHeapAllocFillKernel<<<64, 256>>>(heap.get(), d_ptrs, n, sz, 71);
+    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+    EXPECT_GT(heap->_numpages, initial_pages);
+    for (uint32_t i = 0; i < n; ++i)
+    {
+        ASSERT_NE(d_ptrs[i], nullptr) << "index " << i;
+        for (uint32_t j = 0; j < sz; ++j)
+            EXPECT_EQ(static_cast<uint8_t>(d_ptrs[i][j]), testPattern(i, j, 71))
+                << "index " << i << " byte " << j;
+    }
+
+    TestHeapFreeKernel<<<64, 256>>>(heap.get(), d_ptrs, n);
+    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+    const size_t available_after = heap->getAvailableBytes();
+    if (heap_t::_resetfreedpages)
+        EXPECT_EQ(available_after, static_cast<size_t>(heap->_numpages) * ps);
+    else
+        EXPECT_LE(available_after, static_cast<size_t>(heap->_numpages) * ps);
+    cudaFree(d_ptrs);
+}
+
+TEST_F(ManagedHeapTest, ArenaValidation)
+{
+    EXPECT_THROW({ heap_t h(HEAP_SIZE, HEAP_SIZE / 2); }, CUDA::error);
+    EXPECT_THROW({ heap_t h(1024, 1024); }, CUDA::error);
 }
 
 int main(int argc, char** argv) {
