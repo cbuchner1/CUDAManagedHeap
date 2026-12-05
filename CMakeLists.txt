@@ -23,7 +23,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CUDA_STANDARD 20)
 set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 
-project(cudamanagedheap LANGUAGES CUDA CXX)
+project(cudamanagedheap VERSION 0.1.0 LANGUAGES CUDA CXX)
 
 # clang is used for C++ and may be used for CUDA; nvcc is supported as the CUDA
 # compiler. Configuration-specific settings live in CMakePresets.json.
@@ -52,6 +52,75 @@ else()
     "Supported compilers are clang++ and nvcc.")
 endif()
 
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
+
+# Header-only library target. The stable include prefix is
+# <cu_managed/...>; the historical tools/ headers remain as wrappers.
+add_library(cu_managed_allocator INTERFACE)
+set_target_properties(cu_managed_allocator PROPERTIES
+    EXPORT_NAME allocator
+)
+add_library(cu_managed::allocator ALIAS cu_managed_allocator)
+target_include_directories(cu_managed_allocator INTERFACE
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+)
+target_compile_features(cu_managed_allocator INTERFACE
+    cxx_std_20
+    cuda_std_20
+)
+target_compile_options(cu_managed_allocator INTERFACE
+    $<$<AND:$<COMPILE_LANGUAGE:CUDA>,$<CUDA_COMPILER_ID:Clang>>:-Wno-unknown-cuda-version>
+    $<$<AND:$<COMPILE_LANGUAGE:CUDA>,$<CUDA_COMPILER_ID:NVIDIA>>:--expt-relaxed-constexpr>
+)
+
+# Device new/delete header target. Enabling RDC/device linking is a per-target
+# operation; use cu_managed_heap() below.
+add_library(cu_managed_new_delete INTERFACE)
+set_target_properties(cu_managed_new_delete PROPERTIES
+    EXPORT_NAME heap
+)
+add_library(cu_managed::heap ALIAS cu_managed_new_delete)
+target_link_libraries(cu_managed_new_delete INTERFACE
+    cu_managed::allocator
+)
+
+include(cmake/cu_managedHelpers.cmake)
+
+set(CMH_PACKAGE_INSTALL_DIR
+    ${CMAKE_INSTALL_LIBDIR}/cmake/cu_managed)
+
+install(TARGETS cu_managed_allocator cu_managed_new_delete
+    EXPORT cu_managedTargets)
+install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(FILES cmake/cu_managedHelpers.cmake
+    DESTINATION ${CMH_PACKAGE_INSTALL_DIR})
+install(EXPORT cu_managedTargets
+    FILE cu_managedTargets.cmake
+    NAMESPACE cu_managed::
+    DESTINATION ${CMH_PACKAGE_INSTALL_DIR})
+
+configure_package_config_file(
+    cmake/cu_managedConfig.cmake.in
+    ${CMAKE_CURRENT_BINARY_DIR}/cu_managedConfig.cmake
+    INSTALL_DESTINATION ${CMH_PACKAGE_INSTALL_DIR})
+write_basic_package_version_file(
+    ${CMAKE_CURRENT_BINARY_DIR}/cu_managedConfigVersion.cmake
+    VERSION ${PROJECT_VERSION}
+    COMPATIBILITY SameMajorVersion)
+install(FILES
+    ${CMAKE_CURRENT_BINARY_DIR}/cu_managedConfig.cmake
+    ${CMAKE_CURRENT_BINARY_DIR}/cu_managedConfigVersion.cmake
+    DESTINATION ${CMH_PACKAGE_INSTALL_DIR})
+
+# Also make a build-tree package usable via find_package(cu_managed).
+export(EXPORT cu_managedTargets
+    FILE ${CMAKE_CURRENT_BINARY_DIR}/cu_managedTargets.cmake
+    NAMESPACE cu_managed::)
+configure_file(cmake/cu_managedHelpers.cmake
+    ${CMAKE_CURRENT_BINARY_DIR}/cu_managedHelpers.cmake COPYONLY)
+
 include(FetchContent)
 FetchContent_Declare(
     googletest
@@ -59,6 +128,7 @@ FetchContent_Declare(
     DOWNLOAD_EXTRACT_TIMESTAMP true
 )
 set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(googletest)
 include(GoogleTest)
 find_package(Threads REQUIRED)
@@ -77,7 +147,8 @@ function(add_managedheap_test target pagesize minchunk accessblocks regionsize w
         CMH_TEST_WASTEFACTOR=${wastefactor}
         CMH_TEST_USE_COALESCING=${coalescing}
         CMH_TEST_RESET_FREEDPAGES=${resetfreedpages})
-    target_link_libraries(${target} PRIVATE gtest Threads::Threads)
+    target_link_libraries(${target} PRIVATE gtest Threads::Threads
+        cu_managed::allocator)
     target_include_directories(${target} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
     gtest_discover_tests(${target} TEST_PREFIX "${target}." PROPERTIES RESOURCE_LOCK gpu RUN_SERIAL TRUE
         DISCOVERY_MODE PRE_TEST)
@@ -107,6 +178,7 @@ add_executable(cudamanagedheap examples/cudamanagedheap.cu)
 target_include_directories(cudamanagedheap PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
+target_link_libraries(cudamanagedheap PRIVATE cu_managed::allocator)
 
 # Multi-TU example: device new/delete are redirected to one global managed
 # heap. RDC/device linking is mandatory. Kernels are launched through host
@@ -117,16 +189,7 @@ add_executable(cudamanagedheap_newdelete
     examples/cudamanagedheap_newdelete_b.cu
     examples/cudamanagedheap_newdelete_main.cu
 )
-set_target_properties(cudamanagedheap_newdelete PROPERTIES
-    CUDA_SEPARABLE_COMPILATION ON
-)
 target_include_directories(cudamanagedheap_newdelete PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
-if(CMAKE_CUDA_COMPILER_ID STREQUAL "Clang")
-    target_compile_options(cudamanagedheap_newdelete PRIVATE
-        $<$<COMPILE_LANGUAGE:CUDA>:-Wno-inline-new-delete>)
-elseif(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
-    target_compile_options(cudamanagedheap_newdelete PRIVATE
-        $<$<COMPILE_LANGUAGE:CUDA>:-diag-suppress=2620>)
-endif()
+cu_managed_heap(cudamanagedheap_newdelete)

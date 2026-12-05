@@ -1,0 +1,6 @@
+@PACKAGE_INIT@
+
+include("${CMAKE_CURRENT_LIST_DIR}/cu_managedTargets.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/cu_managedHelpers.cmake")
+
+check_required_components(cu_managed)

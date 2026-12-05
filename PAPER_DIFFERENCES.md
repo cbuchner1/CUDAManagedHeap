@@ -1,6 +1,6 @@
 # Differences from the ScatterAlloc Paper
 
-This document compares the implementation in `tools/managedheap.cuh` with the
+This document compares the implementation in `include/cu_managed/allocator.cuh` with the
 ScatterAlloc paper and identifies where the differences came from:
 
 - the **paper** (TU Graz, 2012),
@@ -25,7 +25,7 @@ configuration/safety fixes.
   fork itself dates from 2014.
 - Original TU Graz release: the [`tugraz` branch / `1.0.1` tag](https://github.com/ComputationalRadiationPhysics/scatteralloc/tree/tugraz)
   of the same repository (`7aa00b9`, “Add 1.0.1 release from tugraz.at”).
-- Current implementation: [`tools/managedheap.cuh`](tools/managedheap.cuh).
+- Current implementation: [`include/cu_managed/allocator.cuh`](include/cu_managed/allocator.cuh).
 
 ## Attribution key
 

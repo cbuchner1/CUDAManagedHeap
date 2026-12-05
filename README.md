@@ -29,7 +29,7 @@ hardening guidance—are documented in [WEAKNESSES.md](WEAKNESSES.md).
 The page metadata follows the paper's two-level hierarchy: a page has a 32-bit
 segment bitmask, and each segment has a 32-bit chunk bitmask. Consequently a page
 supports at most **32 segments** and **1024 chunks**, and the page size is tied to
-the configured minimum chunk size (`minChunkSize1` in `tools/managedheap.cuh`).
+the configured minimum chunk size (`minChunkSize1` in `include/cu_managed/allocator.cuh`).
 
 The following conditions are checked at compile time:
 
@@ -84,7 +84,7 @@ The default template configuration, the example, and the default test target use
 128 KiB configurations. The 16 KiB default is specific to CUDAManagedHeap;
 the original TU Graz 1.0.1 code and the HZDR fork defaulted to 4 KiB. To use
 32 KiB pages, set `minChunkSize1` to `0x20` and the page size (`HEAPARGS` or the
-`ManagedHeap<>` template argument) to `32768`.
+`cu_managed::Allocator<>` template argument) to `32768`.
 
 ### Practical pool constraints
 
@@ -102,7 +102,7 @@ region, and `numpages / accessblocks` must be at least 1.
 
 These pool-dependent constraints cannot be checked at compile time because
 `memsize` is a constructor argument. They are enforced at construction instead:
-the `ManagedHeap` constructor throws a `CUDA::error` if `numregions == 0` or
+the `cu_managed::Allocator` constructor throws a `CUDA::error` if `numregions == 0` or
 `numpages < accessblocks`. If compile-time enforcement is required, `memsize`
 would have to become a template parameter.
 
@@ -128,7 +128,7 @@ are not supported.
 Other practical points:
 
 * `minChunkSize1` is a single compile-time constant, so it applies to every
-  `ManagedHeap` instantiation in the translation unit. If different heaps need
+  `cu_managed::Allocator` instantiation in the translation unit. If different heaps need
   different minimum chunk sizes, it should be promoted to a template parameter.
 * Raising the minimum chunk increases internal fragmentation: at 32 KiB/32 B a
   4-byte allocation consumes 32 B; at 64 KiB/64 B it consumes 64 B.
@@ -150,7 +150,7 @@ Other practical points:
 The constructor now takes an initial size and an upper arena size:
 
 ```cpp
-ManagedHeap<HEAPARGS> heap(initialBytes, maxArenaBytes);
+cu_managed::Allocator<HEAPARGS> heap(initialBytes, maxArenaBytes);
 ```
 
 A `maxArenaBytes` of zero means `maxArenaBytes == initialBytes`, preserving the
@@ -226,7 +226,7 @@ The randomized churn test found a real page-reset race: a failed allocation
 probe could keep the page count above zero while the last chunk was freed, and a
 page reset could expose `chunksize == 0` while its lock was held. The page was
 then left empty but still formatted. The fix is in
-`tools/managedheap.cuh` (`resetPageIfEmpty` and the failed-probe/free paths), and
+`include/cu_managed/allocator.cuh` (`resetPageIfEmpty` and the failed-probe/free paths), and
 `RandomChurnOnDevice` is the regression test.
 
 ### Compiler configurations
@@ -259,12 +259,94 @@ cmake --build build -j"${JOBS:?set JOBS}"
 ctest --test-dir build --output-on-failure
 ```
 
+### Using cu_managed as a dependency
+
+The installable interface targets are:
+
+```text
+cu_managed::allocator   # managed heap headers
+cu_managed::heap        # global device new/delete header
+```
+
+Use it from a parent project:
+
+```cmake
+add_subdirectory(external/CUDAManagedHeap)
+# or: find_package(cu_managed CONFIG REQUIRED)
+
+target_link_libraries(my_app PRIVATE cu_managed::allocator)
+```
+
+Use `<cu_managed/allocator.cuh>` for explicit allocator use:
+
+```cpp
+#include <cu_managed/allocator.cuh>  // cu_managed::Allocator
+```
+
+Use `<cu_managed/heap.cuh>` for global device `new`/`delete`; it also includes
+the allocator:
+
+```cpp
+#include <cu_managed/heap.cuh>  // replaces device new/delete by default
+```
+
+`<cu_managed/heap.cuh>` replaces device `new`/`delete` by default. Define
+`CMH_DO_NOT_REPLACE_HEAP=1` before its first inclusion to suppress that
+replacement. Do not include both headers expecting the allocator-only behavior
+unless you have defined the opt-out macro.
+
+Prefer `<cu_managed/allocator.cuh>` when only the allocator is needed. It avoids
+the replacement entirely and has the same effect as defining
+`CMH_DO_NOT_REPLACE_HEAP=1` before including `heap.cuh`. The macro is useful
+only when a translation unit includes `heap.cuh` indirectly or when include
+selection cannot be changed locally; otherwise use the allocator header.
+
+For applications that need non-default heap parameters, put the macros in a
+project-specific configuration header and include the library header from there:
+
+```cpp
+// my_heap_config.cuh
+#pragma once
+#define CMH_MIN_CHUNK_SIZE 0x20
+#define CMH_NEWDELETE_HEAPARGS 32768, 8, 16, 2, true, true
+#include <cu_managed/heap.cuh>
+```
+
+All device-linked TUs must include that same configuration header.
+
+The device new/delete header additionally requires per-target RDC setup:
+
+```cmake
+cu_managed_heap(my_app)
+```
+
+Set `CMAKE_CUDA_ARCHITECTURES` to a supported architecture (for example `70`);
+the heap uses system-scope atomics, so very old architectures are not suitable.
+Both the C++ and CUDA standards should be at least C++20.
+
+To install the package for another project:
+
+```sh
+cmake --install build/nvcc --prefix /path/to/prefix
+# then:
+find_package(cu_managed CONFIG REQUIRED)
+```
+
+The install tree contains `include/cu_managed/` and
+`lib/cmake/cu_managed/`, including `cu_managedHelpers.cmake`. The
+implementation class remains `GPUTools::ManagedHeap`; the public alias is
+`cu_managed::Allocator`. `<cu_managed/managedheap.cuh>` is retained as a
+compatibility wrapper around `<cu_managed/allocator.cuh>`.
+
 ### Global device `new`/`delete` example
 
-[examples/cudamanagedheap_newdelete.cuh](examples/cudamanagedheap_newdelete.cuh)
+[include/cu_managed/heap.cuh](include/cu_managed/heap.cuh)
 redirects device `new`/`delete` to one global managed heap in every
-translation unit that includes it. It requires relocatable device code and
-device linking; the CMake target sets `CUDA_SEPARABLE_COMPILATION ON`:
+translation unit that includes it. The example wrapper
+`examples/cudamanagedheap_newdelete.cuh` includes the configuration header,
+which in turn includes the installed header. It requires relocatable device
+code and device linking; `cu_managed_heap()` enables
+`CUDA_SEPARABLE_COMPILATION` on the target:
 
 ```sh
 cmake --build --preset nvcc --target cudamanagedheap_newdelete
@@ -275,7 +357,19 @@ cmake --build --preset clang --target cudamanagedheap_newdelete
 ```
 
 The example has three CUDA translation units and verifies that allocations made
-by `new` in all of them come from the same heap.
+by `new` in all of them come from the same heap. It uses a shared configuration
+header,
+[examples/cudamanagedheap_newdelete_config.cuh](examples/cudamanagedheap_newdelete_config.cuh):
+
+```cpp
+#define CMH_MIN_CHUNK_SIZE 0x10
+#define CMH_NEWDELETE_HEAPARGS 16384, 8, 16, 2, true, true
+#include <cu_managed/heap.cuh>
+```
+
+Every translation unit includes the example wrapper, which includes this
+configuration header first. Applications should use the same pattern so that
+the heap type, chunk size, and global device heap symbol match in every TU.
 
 For Clang, `llvm-offload-binary` must be on `PATH` at build time; it is part of
 the `llvm-22` package. The Clang target also launches its kernels through host
@@ -283,9 +377,10 @@ the `llvm-22` package. The Clang target also launches its kernels through host
 current Clang 22/23 CUDA toolchains, a cross-translation-unit `<<<>>>` launch
 fails in `nvlink` even though the shared `new`/`delete` mechanism itself works.
 
-All TUs must use the same heap configuration (`CMH_NEWDELETE_HEAPARGS`), and
-`cudamanagedheap_newdelete::initHeap()` must be called before any kernel uses
-`new`/`delete`.
+All TUs must use the same `CMH_MIN_CHUNK_SIZE` and
+`CMH_NEWDELETE_HEAPARGS` settings and the same
+`CMH_DO_NOT_REPLACE_HEAP` value. `cu_managed::initHeap()` must be called
+before any kernel uses `new`/`delete`.
 
 GPU tests are marked with a `gpu` resource lock and `RUN_SERIAL`, so CTest runs
 them one at a time. Choose `CPUS`, `JOBS`, and `TEST_CPU_THREADS` for the machine

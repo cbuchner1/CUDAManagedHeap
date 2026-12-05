@@ -31,11 +31,11 @@
 
 #pragma once
 
-#include "tools/managedheap.cuh"
+#include <cu_managed/allocator.cuh>
 #ifndef HEAPARGS
-typedef GPUTools::ManagedHeap<> heap_t;
+typedef cu_managed::Allocator<> heap_t;
 #else
-typedef GPUTools::ManagedHeap<HEAPARGS> heap_t;
+typedef cu_managed::Allocator<HEAPARGS> heap_t;
 #endif
 
 __device__ heap_t* theHeap_pd; // device pointer to the heap

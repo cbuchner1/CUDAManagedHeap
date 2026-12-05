@@ -8,7 +8,7 @@ void launchNewDelete(int* out);
 
 int main()
 {
-  using namespace cudamanagedheap_newdelete;
+  using namespace cu_managed;
 
   initHeap();
 
