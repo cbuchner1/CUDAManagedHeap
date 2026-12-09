@@ -36,6 +36,8 @@
 #include <stdint.h>
 #include <stdio.h>
 
+#include <cstddef>
+
 #ifndef __CUDA_ARCH__
 #include <thread>
 #endif
@@ -50,6 +52,17 @@
 #ifndef CMH_DATA_ALIGNMENT
 #define CMH_DATA_ALIGNMENT 0x10
 #endif
+
+namespace cu_managed
+{
+  // nvcc's device array-new stores the element count in an 8-byte cookie
+  // directly in front of the pointer it returns and expects the allocation to
+  // leave room for it. The array forms of new/delete in heap.cuh and object.cuh
+  // reserve this much space in front of the payload. Reserving one data
+  // alignment unit (which is at least the cookie size) keeps the payload
+  // aligned.
+  inline constexpr std::size_t arrayCookieOverhead = CMH_DATA_ALIGNMENT;
+}
 
 namespace GPUTools
 {

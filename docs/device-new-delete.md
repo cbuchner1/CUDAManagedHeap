@@ -49,6 +49,28 @@ All TUs must use the same `CMH_MIN_CHUNK_SIZE` and
 `CMH_DO_NOT_REPLACE_HEAP` value. `cu_managed::initHeap()` must be called
 before any kernel uses `new`/`delete`.
 
+## Array allocations and nvcc's element-count cookie
+
+nvcc writes the element count in an 8-byte cookie directly in front of the
+pointer returned by a device array-new. The device array operators therefore
+reserve `cu_managed::arrayCookieOverhead` (one `CMH_DATA_ALIGNMENT` unit) in
+front of the payload, so `new T[n]` cannot overwrite the preceding heap chunk.
+This applies to the global operators in `heap.cuh` and to the managed-object
+array operators in `object.cuh`.
+
+Consequences:
+
+- Release device array pointers with `delete[]`, not with a raw
+  `heap->dealloc(ptr)` or `cu_managed::freeDevice(ptr)`: the array pointer is
+  offset by the cookie reservation. Single-object `new`/`delete` pointers are
+  unchanged and can still be freed through the heap directly.
+- The global replacements only exist in the device pass (they are guarded by
+  `__CUDA_ARCH__`). nvcc's host pass also sees `heap.cuh`, and a host-side
+  replacement would route all host `new` calls into the managed heap.
+- Do not mix allocation and release across host and device for arrays: an array
+  created by host `new[]` is not shifted the same way as one created in device
+  code.
+
 ---
 
 [Back to README](../README.md)

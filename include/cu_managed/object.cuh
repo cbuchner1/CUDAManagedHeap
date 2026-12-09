@@ -56,7 +56,14 @@ namespace cu_managed
 
     __host__ __device__ static void* operator new[](std::size_t size)
     {
+#if defined(__CUDA_ARCH__)
+      // nvcc writes the element-count cookie directly in front of the pointer
+      // returned here, so reserve room for it (see arrayCookieOverhead).
+      char* base = static_cast<char*>(Object::operator new(size + cu_managed::arrayCookieOverhead));
+      return base + cu_managed::arrayCookieOverhead;
+#else
       return Object::operator new(size);
+#endif
     }
 
     __host__ __device__ static void operator delete(void* ptr) noexcept
@@ -72,7 +79,12 @@ namespace cu_managed
 
     __host__ __device__ static void operator delete[](void* ptr) noexcept
     {
+#if defined(__CUDA_ARCH__)
+      if(ptr != nullptr && deviceHeap != nullptr)
+        deviceHeap->dealloc(static_cast<char*>(ptr) - cu_managed::arrayCookieOverhead);
+#else
       Object::operator delete(ptr);
+#endif
     }
 
     __host__ __device__ static void operator delete(void* ptr, std::size_t) noexcept
@@ -82,7 +94,7 @@ namespace cu_managed
 
     __host__ __device__ static void operator delete[](void* ptr, std::size_t) noexcept
     {
-      Object::operator delete(ptr);
+      Object::operator delete[](ptr);
     }
 
   protected:

@@ -22,6 +22,11 @@ __global__ void newDeleteKernel(int* out)
   *out = sum;
 }
 
+__global__ void deleteArrayKernel(int* values)
+{
+  delete[] values;
+}
+
 // Defined next to their kernels; see launchAllocateInt in the sibling file.
 void launchAllocateArray(int** out)
 {
@@ -31,4 +36,9 @@ void launchAllocateArray(int** out)
 void launchNewDelete(int* out)
 {
   cu_managed::launchKernel(newDeleteKernel, dim3(1), dim3(1), out);
+}
+
+void launchDeleteArray(int* values)
+{
+  cu_managed::launchKernel(deleteArrayKernel, dim3(1), dim3(1), values);
 }

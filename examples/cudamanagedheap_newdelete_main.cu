@@ -5,6 +5,7 @@
 void launchAllocateInt(int** out);
 void launchAllocateArray(int** out);
 void launchNewDelete(int* out);
+void launchDeleteArray(int* values);
 
 int main()
 {
@@ -45,7 +46,9 @@ int main()
   }
 
   hostHeap->dealloc(*managed_int);
-  hostHeap->dealloc(*managed_array);
+  // Array allocations reserve room for nvcc's element-count cookie, so their
+  // pointers must be released with device delete[] rather than a raw dealloc.
+  launchDeleteArray(*managed_array);
   CUDA_CHECKED_CALL(cudaDeviceSynchronize());
 
   const size_t after = hostHeap->getAvailableBytes();
