@@ -29,6 +29,19 @@ namespace
   {
     object->value = value;
   }
+
+  __global__ void createObjectArray(TestObject** out, int count, int base)
+  {
+    TestObject* objects = new TestObject[count];
+    for(int i = 0; i < count; ++i)
+      objects[i].value = base + i;
+    *out = objects;
+  }
+
+  __global__ void deleteObjectArray(TestObject* objects)
+  {
+    delete[] objects;
+  }
 }
 
 class ManagedObjectTest : public ::testing::Test
@@ -112,4 +125,48 @@ TEST_F(ManagedObjectTest, ArrayAllocationAndDelete)
   EXPECT_EQ(objects[0].value, 20);
   EXPECT_EQ(objects[2].value, 22);
   delete[] objects;
+}
+
+TEST_F(ManagedObjectTest, DeviceArrayAllocationKeepsNeighbourIntact)
+{
+  TestObject** slots = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&slots), 2 * sizeof(TestObject*)), cudaSuccess);
+  slots[0] = nullptr;
+  slots[1] = nullptr;
+
+  createObjectArray<<<1, 1>>>(&slots[0], 4, 100);
+  createObjectArray<<<1, 1>>>(&slots[1], 4, 200);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+  ASSERT_NE(slots[0], nullptr);
+  ASSERT_NE(slots[1], nullptr);
+
+  for(int i = 0; i < 4; ++i)
+    EXPECT_EQ(slots[0][i].value, 100 + i) << "the second array allocation corrupted the first";
+
+  deleteObjectArray<<<1, 1>>>(slots[0]);
+  deleteObjectArray<<<1, 1>>>(slots[1]);
+  EXPECT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+
+  EXPECT_EQ(cudaFree(slots), cudaSuccess);
+}
+
+TEST_F(ManagedObjectTest, DeviceArrayDeleteReleasesTheAllocation)
+{
+  TestObject** slots = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&slots), sizeof(TestObject*)), cudaSuccess);
+  slots[0] = nullptr;
+
+  for(int round = 0; round < 3; ++round)
+  {
+    createObjectArray<<<1, 1>>>(&slots[0], 4, 40);
+    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+    ASSERT_NE(slots[0], nullptr);
+    EXPECT_EQ(slots[0][0].value, 40);
+    EXPECT_EQ(slots[0][3].value, 43);
+
+    deleteObjectArray<<<1, 1>>>(slots[0]);
+    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+  }
+
+  EXPECT_EQ(cudaFree(slots), cudaSuccess);
 }

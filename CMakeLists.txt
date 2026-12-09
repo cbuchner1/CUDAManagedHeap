@@ -220,3 +220,14 @@ gtest_discover_tests(test_managedheap_alignment
     TEST_PREFIX "test_managedheap_alignment."
     PROPERTIES RESOURCE_LOCK gpu RUN_SERIAL TRUE
     DISCOVERY_MODE PRE_TEST)
+
+# Device array-new writes an element-count cookie in front of the returned
+# pointer; the heap array operators must reserve room for it.
+add_executable(test_cudamanagedheap_newdelete_arrays tests/test_newdelete_arrays.cu)
+target_link_libraries(test_cudamanagedheap_newdelete_arrays PRIVATE
+    gtest_main Threads::Threads cu_managed::allocator)
+cu_managed_heap(test_cudamanagedheap_newdelete_arrays)
+gtest_discover_tests(test_cudamanagedheap_newdelete_arrays
+    TEST_PREFIX "test_cudamanagedheap_newdelete_arrays."
+    PROPERTIES RESOURCE_LOCK gpu RUN_SERIAL TRUE
+    DISCOVERY_MODE PRE_TEST)
