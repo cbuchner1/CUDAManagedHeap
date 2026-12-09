@@ -37,6 +37,13 @@ the `llvm-22` package. The Clang target also launches its kernels through host
 current Clang 22/23 CUDA toolchains, a cross-translation-unit `<<<>>>` launch
 fails in `nvlink` even though the shared `new`/`delete` mechanism itself works.
 
+[include/cu_managed/launch.cuh](../include/cu_managed/launch.cuh) removes the
+boilerplate from those wrappers: a launcher next to the kernel definition is
+just `cu_managed::launchKernel(kernel, grid, block, args...)`, or
+`cu_managed::launchKernelOn(kernel, stream, grid, block, args...)` for a
+non-default stream. The launcher must still be defined in the translation unit
+that defines the kernel.
+
 All TUs must use the same `CMH_MIN_CHUNK_SIZE` and
 `CMH_NEWDELETE_HEAPARGS` settings and the same
 `CMH_DO_NOT_REPLACE_HEAP` value. `cu_managed::initHeap()` must be called
