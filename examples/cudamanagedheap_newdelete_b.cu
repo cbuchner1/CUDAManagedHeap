@@ -1,5 +1,7 @@
 #include "examples/cudamanagedheap_newdelete.cuh"
 
+#include <cu_managed/launch.cuh>
+
 __global__ void allocateArrayKernel(int** out)
 {
   int* values = new int[8];
@@ -20,18 +22,13 @@ __global__ void newDeleteKernel(int* out)
   *out = sum;
 }
 
+// Defined next to their kernels; see launchAllocateInt in the sibling file.
 void launchAllocateArray(int** out)
 {
-  void* args[] = {&out};
-  CUDA_CHECKED_CALL(cudaLaunchKernel(
-      reinterpret_cast<void*>(allocateArrayKernel), dim3(1), dim3(1),
-      args, 0, nullptr));
+  cu_managed::launchKernel(allocateArrayKernel, dim3(1), dim3(1), out);
 }
 
 void launchNewDelete(int* out)
 {
-  void* args[] = {&out};
-  CUDA_CHECKED_CALL(cudaLaunchKernel(
-      reinterpret_cast<void*>(newDeleteKernel), dim3(1), dim3(1),
-      args, 0, nullptr));
+  cu_managed::launchKernel(newDeleteKernel, dim3(1), dim3(1), out);
 }
