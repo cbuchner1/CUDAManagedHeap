@@ -30,16 +30,31 @@ In that case the stack-local address can be passed directly:
 kernel<<<1, 1>>>(&local);
 ```
 
-`pinned_device_pointer()` translates an address within the current worker's
-pinned stack to its device alias. It remains useful for systems without UVA and
-for code that wants an explicit translation step:
+### Systems without UVA
+
+`pinned_device_pointer()` is required when Unified Virtual Addressing is not
+available. In that case the host and device mappings of the pinned stack can
+have different numeric addresses, so `&local` must not be passed directly to a
+kernel.
+
+Translate the stack-local address inside the pinned worker:
 
 ```cpp
-kernel<<<1, 1>>>(cu_managed::pinned_device_pointer(&local));
+int device = 0;
+cudaDeviceProp properties{};
+cudaGetDevice(&device);
+cudaGetDeviceProperties(&properties, device);
+
+PinnedObject local(21);
+PinnedObject* device_local = &local;
+if(!properties.unifiedAddressing)
+    device_local = cu_managed::pinned_device_pointer(&local);
+
+kernel<<<1, 1>>>(device_local);
 ```
 
-The translation is valid only inside the pinned worker and only for pointers
-inside that worker's stack.
+The translation is valid only inside the pinned worker, only for pointers
+inside that worker's stack, and only for the lifetime of the worker.
 
 ## `cu_managed_main`
 

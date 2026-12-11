@@ -42,6 +42,10 @@ int cu_managed_main(int argc, char** argv)
     return 1;
   }
 
+  // Without UVA, host and device aliases of this pinned stack may differ.
+  // Such systems must pass cu_managed::pinned_device_pointer(&local) instead
+  // of &local; see docs/pinned-stack.md.
+
   // This object is a normal C++ automatic local. Its storage is on the
   // worker's page-locked, CUDA-mapped stack.
   PinnedObject local(21);
