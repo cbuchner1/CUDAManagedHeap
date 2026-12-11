@@ -45,6 +45,7 @@ Detailed documentation is split by topic:
 - [Testing](docs/testing.md)
 - [CMake integration](docs/cmake-integration.md)
 - [Managed objects](docs/managed-objects.md)
+- [Pinned-stack threads](docs/pinned-stack.md)
 - [Global device new/delete](docs/device-new-delete.md)
 - [Known weaknesses](WEAKNESSES.md)
 - [Differences from the paper](PAPER_DIFFERENCES.md)
@@ -68,6 +69,7 @@ installation.
 - Multi-translation-unit device `new`/`delete`: [docs/device-new-delete.md](docs/device-new-delete.md)
 - `cu_managed::Object` inheritance: [docs/managed-objects.md](docs/managed-objects.md)
 - `make_managed()` host-side helper: [docs/managed-objects.md](docs/managed-objects.md)
+- Pinned-stack `cu_managed_main`: [docs/pinned-stack.md](docs/pinned-stack.md)
 
 ## Additional Notes
 

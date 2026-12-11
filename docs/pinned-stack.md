@@ -1,0 +1,126 @@
+# Pinned-Stack Threads and `cu_managed_main`
+
+`<cu_managed/pinned_thread.cuh>` provides an experimental way to run a pthread
+with its stack in page-locked, CUDA-mapped host memory. This allows ordinary
+automatic function-local objects on that stack to be accessed by a GPU kernel
+through zero-copy mapped memory.
+
+## API
+
+```cpp
+std::size_t cu_managed::parent_stack_size();
+int cu_managed::run_on_pinned_stack(
+    int (*entry)(int, char**),
+    int argc,
+    char** argv,
+    std::size_t stack_size = 0);
+```
+
+- `parent_stack_size()` queries the calling pthread's stack size on Linux.
+- `run_on_pinned_stack()` allocates a pinned mapped stack, creates one pthread,
+  runs `entry`, joins it, synchronizes CUDA, and frees the stack.
+- If `stack_size` is zero, the parent thread's stack size is used.
+- The worker inherits the main thread's CUDA device selection.
+
+`pinned_device_pointer()` translates an address within the current worker's
+pinned stack to its device alias. Use it when passing a stack-local object to a
+kernel:
+
+```cpp
+kernel<<<1, 1>>>(cu_managed::pinned_device_pointer(&local));
+```
+
+The translation is valid only inside the pinned worker and only for pointers
+inside that worker's stack.
+
+## `cu_managed_main`
+
+Include `<cu_managed/main.cuh>` in exactly one translation unit and define the
+macro before the include:
+
+```cpp
+#define CU_MANAGED_MAIN
+#include <cu_managed/main.cuh>
+
+int cu_managed_main(int argc, char** argv)
+{
+    // Runs on the pinned worker stack.
+    return 0;
+}
+```
+
+The header supplies the real `main()`, calls `cu_managed_main()` on the pinned
+worker, and returns its integer result to the process.
+
+The `cu_managed_main` definition itself may live in the same translation unit or
+another linked one; exactly one translation unit must define it.
+
+## Local `Object` example
+
+```cpp
+class PinnedObject : public cu_managed::Object
+{
+public:
+    __host__ __device__ explicit PinnedObject(int value) : value(value) {}
+    __host__ __device__ ~PinnedObject() {}
+
+    __host__ __device__ int doubled() const { return value * 2; }
+
+    int value;
+};
+
+__global__ void process(PinnedObject* object)
+{
+    object->value = object->doubled();
+}
+
+int cu_managed_main(int, char**)
+{
+    PinnedObject local(21);
+
+    process<<<1, 1>>>(cu_managed::pinned_device_pointer(&local));
+    if(cudaDeviceSynchronize() != cudaSuccess || local.value != 42)
+        return 1;
+
+    return 0;
+}
+```
+
+The complete example is
+[`examples/cudamanagedheap_pinned_main.cu`](../examples/cudamanagedheap_pinned_main.cu).
+
+## Restrictions
+
+- **Zero-copy is slow.** The GPU accesses the stack over PCIe/NVLink, not from
+  local device memory. Reads and writes can have much higher latency and lower
+  bandwidth than managed or device memory access.
+- **This is not Unified Memory.** The stack cannot migrate to the device.
+- **Page locking is expensive.** A parent-thread-sized stack may pin several
+  megabytes of host memory. Pinning can fail or consume a limited resource.
+- **No guard page.** The helper sets the pthread guard size to zero. Stack
+  overflow is not caught by a guard page.
+- **Synchronize before locals die.** The worker must wait for any kernel that
+  uses stack-local objects before returning; the helper's final synchronization
+  happens after the worker stack frame has already ended.
+- **No concurrent host mutation.** The CPU must not modify objects on the stack
+  while a kernel is reading or writing them.
+- **No virtual dispatch across the boundary.** The usual CUDA vtable restrictions
+  apply. See [Managed Objects](managed-objects.md).
+- **Device-compatible layout required.** Host-only members, host pointers, and
+  host-only synchronization are not usable from device code.
+- **Linux/pthreads only.** The implementation depends on
+  `pthread_getattr_np` and `pthread_attr_setstack`.
+- **Device mapping support required.** `canMapHostMemory` must be true and
+  `cudaHostGetDevicePointer` must succeed.
+- **Device selection must be compatible.** The helper propagates the current
+  device from the parent to the worker, but all participating code must use the
+  same device.
+- **No deep or recursive GPU stack use.** Zero-copy stack accesses are a poor
+  fit for stack-heavy device code.
+
+For ordinary host/device data sharing, use `cu_managed::make_managed()` or an
+explicit managed frame instead.
+
+---
+
+[Back to README](../README.md)
