@@ -22,9 +22,17 @@ int cu_managed::run_on_pinned_stack(
 - If `stack_size` is zero, the parent thread's stack size is used.
 - The worker inherits the main thread's CUDA device selection.
 
+Under Unified Virtual Addressing (UVA), a mapped pinned host pointer is also a
+valid device pointer, and `cudaHostGetDevicePointer()` returns the same address.
+In that case the stack-local address can be passed directly:
+
+```cpp
+kernel<<<1, 1>>>(&local);
+```
+
 `pinned_device_pointer()` translates an address within the current worker's
-pinned stack to its device alias. Use it when passing a stack-local object to a
-kernel:
+pinned stack to its device alias. It remains useful for systems without UVA and
+for code that wants an explicit translation step:
 
 ```cpp
 kernel<<<1, 1>>>(cu_managed::pinned_device_pointer(&local));
@@ -112,6 +120,8 @@ The complete example is
   `pthread_getattr_np` and `pthread_attr_setstack`.
 - **Device mapping support required.** `canMapHostMemory` must be true and
   `cudaHostGetDevicePointer` must succeed.
+- **Direct stack pointers require UVA.** Without Unified Virtual Addressing,
+  use `pinned_device_pointer()`; the host and device addresses may differ.
 - **Device selection must be compatible.** The helper propagates the current
   device from the parent to the worker, but all participating code must use the
   same device.

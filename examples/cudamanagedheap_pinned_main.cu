@@ -30,12 +30,23 @@ int cu_managed_main(int argc, char** argv)
   if(argc > 1)
     std::printf("cu_managed_main argument: %s\n", argv[1]);
 
+  // Under Unified Virtual Addressing, a mapped pinned host pointer is also a
+  // valid device pointer, so the stack-local address can be used directly.
+  int device = 0;
+  cudaDeviceProp properties{};
+  if(cudaGetDevice(&device) != cudaSuccess ||
+     cudaGetDeviceProperties(&properties, device) != cudaSuccess ||
+     !properties.unifiedAddressing)
+  {
+    std::fprintf(stderr, "pinned object example requires UVA\n");
+    return 1;
+  }
+
   // This object is a normal C++ automatic local. Its storage is on the
   // worker's page-locked, CUDA-mapped stack.
   PinnedObject local(21);
 
-  processPinnedObject<<<1, 1>>>(
-      cu_managed::pinned_device_pointer(&local));
+  processPinnedObject<<<1, 1>>>(&local);
   const cudaError_t error = cudaDeviceSynchronize();
   if(error != cudaSuccess || local.value != 42)
   {
