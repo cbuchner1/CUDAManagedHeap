@@ -152,8 +152,11 @@ there.
 
 ## Host-only consumers
 
-Plain C++ translation units should include `<cu_managed/host.hpp>` and link
-`cu_managed::host` (or call `cu_managed_enable_host_api(target)`). The
+Plain C++ translation units should include `<cu_managed/host.hpp>` and call
+`cu_managed_configure(target)` followed by
+`cu_managed_enable_host_api(target)`. The helper requires the generated
+configuration and compiles the host implementation into the target; it has no
+precompiled-default fallback. The
 `cu_managed::host` namespace provides `initHeap`, `initHeapIfAvailable`,
 `reinitHeap`, `destroyHeap`, `allocate`/`deallocate`,
 `allocate_array`/`deallocate_array`, `make`, and malloc/free fallback helpers.

@@ -181,9 +181,10 @@ function(cu_managed_enable_host_api target)
 
     get_target_property(_cmh_config_id ${target} CU_MANAGED_CONFIG_ID)
     if(NOT _cmh_config_id)
-        # No generated configuration: use the installed default host library.
-        target_link_libraries(${target} PRIVATE cu_managed::host)
-        return()
+        message(FATAL_ERROR
+            "cu_managed_enable_host_api: call cu_managed_configure(${target}) "
+            "before enabling the host API; the implementation is compiled "
+            "with that target's generated heap_config")
     endif()
     get_target_property(_cmh_config_dir ${target} CU_MANAGED_CONFIG_DIR)
 

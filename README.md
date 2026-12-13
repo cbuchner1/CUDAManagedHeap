@@ -47,7 +47,7 @@ Detailed documentation is split by topic:
 - [Managed objects](docs/managed-objects.md)
 - [Pinned-stack threads](docs/pinned-stack.md)
 - [Global device new/delete](docs/device-new-delete.md)
-- Host-only consumer API: `<cu_managed/host.hpp>`, `cu_managed::host`
+- Host-only consumer API: `<cu_managed/host.hpp>`; call `cu_managed_configure()` before `cu_managed_enable_host_api()`
 - [Known weaknesses](WEAKNESSES.md)
 - [Differences from the paper](PAPER_DIFFERENCES.md)
 - [Documentation index](docs/README.md)

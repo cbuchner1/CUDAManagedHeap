@@ -116,11 +116,17 @@ For managed objects that only need class-specific allocation:
 cu_managed_enable_managed_objects(my_app)
 ```
 
-For plain C++ translation units, link the compiled host API:
+For plain C++ translation units, configure the target first and then compile
+the host API with that target's configuration:
 
 ```cmake
+cu_managed_configure(my_app ...)
 cu_managed_enable_host_api(my_app)
 ```
+
+`cu_managed_enable_host_api()` requires `cu_managed_configure()` on the same
+target. There is no fallback to a precompiled default host library: the host
+implementation is compiled with the target's generated `heap_config`.
 
 This provides `<cu_managed/host.hpp>` with `host::initHeap`,
 `host::allocate`/`deallocate`, `host::allocate_array`/`deallocate_array`, and
