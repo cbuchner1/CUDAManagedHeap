@@ -56,8 +56,7 @@ cu_managed_enable_managed_objects(my_app)
 ```
 
 This links `cu_managed::allocator` and enables RDC/device linking without the
-global replacement. The old names `cu_managed_heap()` and
-`cu_managed_object()` remain as deprecated aliases.
+global replacement.
 
 Use `<cu_managed/allocator.cuh>` for explicit allocator use:
 
@@ -91,8 +90,7 @@ The install tree contains `include/cu_managed/` and
 `lib/cmake/cu_managed/`, including `cu_managedHelpers.cmake` and the
 configuration-header template. The implementation class remains
 `GPUTools::ManagedHeap`; the public aliases are `cu_managed::Allocator` and
-`cu_managed::AllocatorFor`. `<cu_managed/managedheap.cuh>` is retained as a
-compatibility wrapper around `<cu_managed/allocator.cuh>`.
+`cu_managed::AllocatorFor`.
 
 ---
 

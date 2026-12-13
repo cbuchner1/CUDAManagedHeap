@@ -2,9 +2,9 @@
 
 [include/cu_managed/heap.cuh](../include/cu_managed/heap.cuh)
 redirects device `new`/`delete` to one global managed heap in every
-translation unit that includes it. The example wrapper
-`examples/cudamanagedheap_newdelete.cuh` includes the installed header. It
-requires relocatable device code and device linking;
+translation unit that includes it. The example sources include
+`<cu_managed/heap.cuh>` directly. It requires relocatable device code and
+device linking;
 `cu_managed_enable_global_heap()` enables `CUDA_SEPARABLE_COMPILATION` on the
 target:
 
@@ -61,10 +61,6 @@ cross-deletion of managed arrays safe.
 
 Raw array storage without construction is available as
 `allocate_raw_array<T>` / `deallocate_raw_array(ptr)`.
-
-Deprecated aliases remain for source compatibility: `alloc`, `dealloc`,
-`alloc_array`, `dealloc_array`, `new_array`, `delete_array`, `make_managed`,
-`make_managed_on`.
 
 Both forms assume `alignof(T) <= cu_managed::heap_config::dataAlignment`.
 `allocate_array<T>` requires a default constructor; like `new T[n]`, it leaves

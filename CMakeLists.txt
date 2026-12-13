@@ -55,8 +55,7 @@ endif()
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
-# Header-only library target. The stable include prefix is
-# <cu_managed/...>; the historical tools/ headers remain as wrappers.
+# Header-only library target. The stable include prefix is <cu_managed/...>.
 add_library(cu_managed_allocator INTERFACE)
 set_target_properties(cu_managed_allocator PROPERTIES
     EXPORT_NAME allocator
@@ -177,40 +176,31 @@ add_managedheap_test(test_managedheap_rs4_wf1    16384 0x10 8 4  1 true true)
 add_managedheap_test(test_managedheap_ab16     16384 0x10 16 32 2 true true)
 
 
-add_executable(cudamanagedheap_global_main
-    examples/cudamanagedheap_global_main.cu)
-
-target_include_directories(cudamanagedheap_global_main PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}
-)
-# This integration example uses the global heap and cu_managed_main, so it
-# needs the global device new/delete replacements and RDC/device linking.
-cu_managed_enable_global_heap(cudamanagedheap_global_main)
+add_executable(cudamanagedheap_integration examples/integration/main.cu)
+# Explicit global heap ownership, pinned stack, Object, and device new/delete.
+cu_managed_enable_global_heap(cudamanagedheap_integration)
 
 # Multi-TU example: device new/delete are redirected to one global managed
 # heap. RDC/device linking is mandatory. Kernels are launched through host
 # wrappers in their defining TUs because Clang's RDC path currently rejects
 # cross-TU <<<>>> kernel launches.
 add_executable(cudamanagedheap_newdelete
-    examples/cudamanagedheap_newdelete_a.cu
-    examples/cudamanagedheap_newdelete_b.cu
-    examples/cudamanagedheap_newdelete_main.cu
-)
-target_include_directories(cudamanagedheap_newdelete PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}
+    examples/newdelete/a.cu
+    examples/newdelete/b.cu
+    examples/newdelete/main.cu
 )
 cu_managed_enable_global_heap(cudamanagedheap_newdelete)
 
-
-add_executable(cudamanagedheap_make examples/cudamanagedheap_make.cu)
+add_executable(cudamanagedheap_make examples/make/main.cu)
 cu_managed_enable_managed_objects(cudamanagedheap_make)
 
-# Explicit local heap instance, independent of the global new/delete heap.
-add_executable(cudamanagedheap_local examples/cudamanagedheap_local.cu)
-# The local example also redirects the global device new/delete replacements.
+# Explicit local heap instance, including device new/delete redirection.
+add_executable(cudamanagedheap_local examples/local_heap/main.cu)
 cu_managed_enable_global_heap(cudamanagedheap_local)
 
-
+# Demonstrates the cu_managed_main convenience header (pinned-stack worker).
+add_executable(cudamanagedheap_managed_main examples/managed_main/main.cu)
+cu_managed_enable_managed_objects(cudamanagedheap_managed_main)
 
 add_executable(test_cudamanagedheap_object tests/test_object.cu)
 target_link_libraries(test_cudamanagedheap_object PRIVATE gtest_main Threads::Threads)

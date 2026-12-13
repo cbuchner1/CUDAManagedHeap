@@ -107,7 +107,7 @@ See the CUDA Programming Guide's
 section for the toolchain rules.
 
 A dedicated helper example is
-[`examples/cudamanagedheap_make.cu`](../examples/cudamanagedheap_make.cu):
+[`examples/make/main.cu`](../examples/make/main.cu):
 
 ```sh
 cmake --build --preset nvcc --target cudamanagedheap_make
@@ -118,7 +118,7 @@ cmake --build --preset clang --target cudamanagedheap_make
 ```
 
 The complete inheritance example is
-[`examples/cudamanagedheap_global_main.cu`](../examples/cudamanagedheap_global_main.cu), which derives
+[`examples/integration/main.cu`](../examples/integration/main.cu), which derives
 `TestVector` from `Object` and uses it from host and device code.
 
 ---

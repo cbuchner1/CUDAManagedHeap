@@ -65,8 +65,10 @@ installation.
 
 ## Examples
 
-- Integration example: explicit `heap_scope` + `run_on_pinned_stack` + `Object`-derived container: [examples/cudamanagedheap_global_main.cu](examples/cudamanagedheap_global_main.cu)
-- Local heap instance (managed heap object, explicit device pointer): [examples/cudamanagedheap_local.cu](examples/cudamanagedheap_local.cu)
+- Integration example: explicit `heap_scope` + `run_on_pinned_stack` + `Object`-derived container: [examples/integration/main.cu](examples/integration/main.cu)
+- Local heap instance (managed heap object, explicit device pointer): [examples/local_heap/main.cu](examples/local_heap/main.cu)
+- `cu_managed_main` convenience header: [examples/managed_main/main.cu](examples/managed_main/main.cu)
+- `make()` host-side helper: [examples/make/main.cu](examples/make/main.cu)
 - Multi-translation-unit device `new`/`delete`: [docs/device-new-delete.md](docs/device-new-delete.md)
 - `cu_managed::Object` inheritance: [docs/managed-objects.md](docs/managed-objects.md)
 - `make()` host-side helper: [docs/managed-objects.md](docs/managed-objects.md)

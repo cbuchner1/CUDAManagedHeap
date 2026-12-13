@@ -170,19 +170,5 @@ namespace cu_managed
     }
   }
 
-  // Deprecated aliases retained for source compatibility.
-  template<class T, class... Args>
-  [[deprecated("use cu_managed::make")]]
-  __host__ std::unique_ptr<T, managed_deleter<T>> make_managed(Args&&... args)
-  {
-    return make<T>(std::forward<Args>(args)...);
-  }
 
-  template<class T, class Heap, class... Args>
-  [[deprecated("use cu_managed::make_on")]]
-  __host__ std::unique_ptr<T, heap_deleter<T, Heap>>
-  make_managed_on(Heap& heap, Args&&... args)
-  {
-    return make_on<T>(heap, std::forward<Args>(args)...);
-  }
 }

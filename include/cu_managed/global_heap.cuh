@@ -538,44 +538,5 @@ namespace cu_managed
     deallocate_array_on(*heap, ptr);
   }
 
-  // Deprecated aliases retained for source compatibility.
-  [[deprecated("use cu_managed::allocate")]]
-  __host__ __device__ inline void* alloc(std::size_t bytes)
-  {
-    return allocate(bytes);
-  }
 
-  [[deprecated("use cu_managed::deallocate")]]
-  __host__ __device__ inline void dealloc(void* ptr)
-  {
-    deallocate(ptr);
-  }
-
-  template<class T>
-  [[deprecated("use cu_managed::allocate_raw_array")]]
-  __host__ __device__ T* alloc_array(std::size_t count)
-  {
-    return allocate_raw_array<T>(count);
-  }
-
-  template<class T>
-  [[deprecated("use cu_managed::deallocate_raw_array")]]
-  __host__ __device__ void dealloc_array(T* ptr)
-  {
-    deallocate_raw_array(ptr);
-  }
-
-  template<class T>
-  [[deprecated("use cu_managed::allocate_array")]]
-  __host__ __device__ T* new_array(std::size_t count)
-  {
-    return allocate_array<T>(count);
-  }
-
-  template<class T>
-  [[deprecated("use cu_managed::deallocate_array")]]
-  __host__ __device__ void delete_array(T* ptr)
-  {
-    deallocate_array(ptr);
-  }
 } // namespace cu_managed

@@ -1,4 +1,4 @@
-#include "examples/cudamanagedheap_newdelete.cuh"
+#include <cu_managed/heap.cuh>
 
 #include <cu_managed/launch.cuh>
 

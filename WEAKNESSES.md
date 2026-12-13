@@ -4,8 +4,9 @@ This document records the main structural, concurrency, performance, and API
 weaknesses of CUDAManagedHeap as it is currently implemented. It is meant as a
 review checklist and a guide for future changes, not as a claim that the tested
 paths are incorrect. The current suite covers 17 heap configurations and 23
-tests per configuration (391 CTest cases), plus five managed-object tests and
-three alignment tests (399 total) on a single Titan V.
+tests per configuration (391 CTest cases), plus nine managed-object tests,
+three alignment tests, five array new/delete tests, three global-heap lifecycle
+tests, and three local-heap tests (414 total).
 
 ## Summary
 
@@ -33,14 +34,16 @@ The allocator uses a 32-segment/1024-chunk page hierarchy with:
 - page size and minimum chunk size as template/compile-time values;
 - a minimum chunk size that must grow with page size to fit the hierarchy.
 
-One process/translation unit therefore cannot easily instantiate heaps with
-different minimum chunk sizes. Large pages also force larger minimum
-allocations, which increases internal fragmentation for small objects.
+The global heap uses one generated configuration. Local heap instances with a
+different `Config` type are possible, but each such type is a distinct template
+instantiation, and the global device `new`/`delete` replacement can only target
+the global `heap_t` type. Large pages also force larger minimum allocations,
+which increases internal fragmentation for small objects.
 
 ### Guidance
 
-- Keep one geometry per process unless `minChunkSize1` is promoted to a template
-  parameter.
+- Keep one global geometry per process; use explicit local `AllocatorFor<Config>`
+  instances for exceptional cases.
 - Prefer the validated 16 KiB/16 B default.
 - Use 32 KiB/32 B, 64 KiB/64 B, or 128 KiB/128 B only when large allocations or
   a specific workload justify the loss of small-object efficiency.

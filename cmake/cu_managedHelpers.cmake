@@ -133,16 +133,3 @@ function(cu_managed_enable_managed_objects target)
             $<$<COMPILE_LANGUAGE:CUDA>:-diag-suppress=2620>)
     endif()
 endfunction()
-
-# Deprecated names.
-function(cu_managed_heap target)
-    message(DEPRECATION
-        "cu_managed_heap() is deprecated; use cu_managed_enable_global_heap()")
-    cu_managed_enable_global_heap(${target})
-endfunction()
-
-function(cu_managed_object target)
-    message(DEPRECATION
-        "cu_managed_object() is deprecated; use cu_managed_enable_managed_objects()")
-    cu_managed_enable_managed_objects(${target})
-endfunction()

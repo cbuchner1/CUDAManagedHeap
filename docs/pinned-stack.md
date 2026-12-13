@@ -133,7 +133,7 @@ int cu_managed_main(int, char**)
 ```
 
 The complete example is
-[`examples/cudamanagedheap_global_main.cu`](../examples/cudamanagedheap_global_main.cu), which uses a
+[`examples/managed_main/main.cu`](../examples/managed_main/main.cu), which uses a
 pinned-stack `TestVector` as kernel input and a pinned-stack output pointer.
 
 ## Restrictions

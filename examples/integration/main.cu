@@ -114,7 +114,7 @@ int main(int argc, char** argv)
   }
   catch(const std::exception& error)
   {
-    std::fprintf(stderr, "cudamanagedheap_global_main failed: %s\n",
+    std::fprintf(stderr, "cudamanagedheap_integration failed: %s\n",
                  error.what());
     return 1;
   }
