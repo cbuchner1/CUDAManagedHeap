@@ -1,20 +1,16 @@
 #pragma once
 
-#include "allocator.cuh"
+#include "global_heap.cuh"
 
-// Replacement is enabled by default. Define CMH_DO_NOT_REPLACE_HEAP=1 before
-// the first inclusion of this header to include it without replacing device
-// new/delete. If only the allocator is needed, include allocator.cuh instead.
-// The heap configuration is the single cu_managed::heap_config type selected
-// by cu_managed_configure(); it must be consistent across all translation
-// units.
-#ifndef CMH_DO_NOT_REPLACE_HEAP
-#define CMH_DO_NOT_REPLACE_HEAP 0
+// The generated heap configuration records whether device new/delete are
+// replaced. Use REPLACE_DEVICE_NEW_DELETE OFF in cu_managed_configure() to
+// disable the replacement. The choice is device-link-wide, not per translation
+// unit.
+#ifndef CU_MANAGED_REPLACE_DEVICE_NEW_DELETE
+#define CU_MANAGED_REPLACE_DEVICE_NEW_DELETE 1
 #endif
 
-#if !CMH_DO_NOT_REPLACE_HEAP
-
-#include "global_heap.cuh"
+#if CU_MANAGED_REPLACE_DEVICE_NEW_DELETE
 
 #include <cstddef>
 
@@ -95,4 +91,4 @@ __device__ inline void operator delete[](void* p, std::size_t) noexcept
 }
 #endif
 
-#endif // !CMH_DO_NOT_REPLACE_HEAP
+#endif // CU_MANAGED_REPLACE_DEVICE_NEW_DELETE

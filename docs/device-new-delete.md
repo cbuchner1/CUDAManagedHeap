@@ -64,14 +64,16 @@ Raw array storage without construction is available as
 
 Both forms assume `alignof(T) <= cu_managed::heap_config::dataAlignment`.
 `allocate_array<T>` requires a default constructor; like `new T[n]`, it leaves
-scalar elements uninitialized. The global `new[]`/`delete[]` replacements
+scalar elements uninitialized. Single allocations above 4 GiB require
+`LARGE_ALLOCATIONS ON` in the generated configuration; the default keeps the
+compact 32-bit PTE layout. The global `new[]`/`delete[]` replacements
 remain available when ordinary C++ array semantics (and nvcc's cookie
 behaviour) are required; those replacements are device-only, so use
 `allocate_array` when host/device cross-deletion matters.
 
-All TUs must use the same generated `cu_managed::heap_config` and the same
-`CMH_DO_NOT_REPLACE_HEAP` value. `cu_managed::initHeap()` or
-`cu_managed::heap_scope` must run before any kernel uses `new`/`delete`.
+All TUs must use the same generated `cu_managed::heap_config`.
+`cu_managed::initHeap()` or `cu_managed::heap_scope` must run before any kernel
+uses `new`/`delete`.
 `cu_managed_main` no longer owns the heap; compose it explicitly with
 `heap_scope` and `run_on_pinned_stack`.
 
@@ -100,8 +102,66 @@ object = new LocalType(...);   // device new now uses local_heap
 `device_heap_scope` rewrites the process/device-wide `deviceHeap` symbol and
 restores the previous heap when it goes out of scope. The local heap must have
 the same `cu_managed::heap_t` type as the global configuration, and concurrent
-scopes are not supported. Host `new`/`delete` are not redirected; use the
+scopes are not supported. If restoring the previous heap fails, the destructor
+logs the error and calls `std::terminate()`; continuing with a dangling
+`deviceHeap` would be worse. Host `new`/`delete` are not redirected; use the
 explicit `*_on` helpers or `make_on()` on the host.
+
+## Concurrency limitation
+
+The current library has one process-global heap bound to the device that
+initialized it, and one device-wide `deviceHeap` symbol. Host-facing APIs and
+`device_heap_scope` reject a different current device. See
+[Concurrency and scope limitations](concurrency.md).
+
+## Heap lifetime contract
+
+See [Error handling](error-handling.md) for the two-layer `try_*` /
+throwing-or-trapping contract.
+
+`initHeap` and `destroyHeap` are serialized against each other with a mutex.
+They are **not** a lock around allocation. No thread may call `allocate`,
+`deallocate`, `new`, or `delete` while `destroyHeap()` is running, and no kernel
+may still be using the heap. `destroyHeap()` synchronizes CUDA work before it
+frees the arena, but it cannot protect concurrent host allocations. Callers
+must quiesce allocations and kernels first; `heap_scope` follows the same rule.
+If a scope destructor cannot restore/destroy the heap, both `heap_scope` and
+`device_heap_scope` log the error and call `std::terminate()`. Explicit
+`destroyHeap()` remains the non-terminating API that reports errors.
+
+## Disabling the device new/delete replacement
+
+Replacement mode is a **device-link-wide** configuration, not a per-file
+choice. Disable it in the generated configuration:
+
+```cmake
+cu_managed_configure(my_app
+    ...
+    REPLACE_DEVICE_NEW_DELETE OFF)
+```
+
+This records the decision in `heap_config` and defines
+`CU_MANAGED_REPLACE_DEVICE_NEW_DELETE 0`, so no translation unit installs the
+global device `new`/`delete` replacements.
+
+Do not mix replacement and non-replacement TUs in one device link; all TUs must
+agree. If only the allocator is needed and the replacement is never wanted,
+include `<cu_managed/allocator.cuh>` directly. Host-only code should use
+`<cu_managed/host.hpp>`/`cu_managed::host`; replacement mode does not apply
+there.
+
+## Host-only consumers
+
+Plain C++ translation units should include `<cu_managed/host.hpp>` and link
+`cu_managed::host` (or call `cu_managed_enable_host_api(target)`). The
+`cu_managed::host` namespace provides `initHeap`, `initHeapIfAvailable`,
+`reinitHeap`, `destroyHeap`, `allocate`/`deallocate`,
+`allocate_array`/`deallocate_array`, `make`, and malloc/free fallback helpers.
+This removes the need for project-specific host heap facades.
+
+This is a **plain C++ source API, not a CUDA-free link**: the final target still
+needs the CUDA runtime and a device link. `cu_managed::host` links
+`CUDA::cudart`; CMake performs the device-link step.
 
 ## Array allocations and nvcc's element-count cookie
 

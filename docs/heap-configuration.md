@@ -8,7 +8,9 @@ cu_managed_configure(my_app
     PAGESIZE 16384
     MIN_CHUNK_SIZE 16
     DATA_ALIGNMENT 16
-    RESET_FREED_PAGES ON)
+    RESET_FREED_PAGES ON
+    REPLACE_DEVICE_NEW_DELETE ON
+    LARGE_ALLOCATIONS OFF)
 ```
 
 See [CMake integration](cmake-integration.md). The installed default header
@@ -130,10 +132,10 @@ addressing limits, but several limits matter:
   `PTE.chunksize` field. `ManagedHeap::alloc()` returns `nullptr` above
   `UINT32_MAX`; `cu_managed::allocate()` throws `std::bad_alloc` on the host and
   traps on the device, and the global `new`/`new[]` replacements trap. A single
-  allocation is therefore limited to just under 4 GiB, independent of the total
-  pool size. Total capacity across many allocations is not affected. Lifting
-  this limit requires widening `PTE.chunksize` (and the page-based allocation
-  paths) to 64 bits.
+  allocation is therefore limited to just under 4 GiB by default, independent
+  of the total pool size. Set `LARGE_ALLOCATIONS ON` in
+  `cu_managed_configure()` to widen `PTE.chunksize` and the page-based paths to
+  64 bits; this is opt-in and costs four extra PTE bytes plus 64-bit atomics.
 * **Page indices:** `_numpages`, `_maxpages`, and PTE page indices are 32-bit.
   With 16 KiB pages this addresses up to 64 TiB; 32/64/128 KiB pages address
   more. Current VRAM is far below that.

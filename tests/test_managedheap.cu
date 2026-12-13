@@ -1202,6 +1202,13 @@ TEST_F(ManagedHeapTest, ArenaLargePageAllocationGrowth)
     heap->dealloc(p);
 }
 
+TEST_F(ManagedHeapTest, RejectsAboveFourGiB)
+{
+    EXPECT_FALSE(heap_t::supports_large_allocations);
+    EXPECT_EQ(theHeap_ph->alloc(static_cast<std::size_t>(UINT32_MAX) + 1),
+              nullptr);
+}
+
 TEST_F(ManagedHeapTest, ArenaValidation)
 {
     EXPECT_THROW({ heap_t::create(HEAP_SIZE, HEAP_SIZE / 2); }, CUDA::error);

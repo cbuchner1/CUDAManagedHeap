@@ -25,6 +25,8 @@ set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 
 project(cudamanagedheap VERSION 0.2.0 LANGUAGES CUDA CXX)
 
+find_package(CUDAToolkit REQUIRED)
+
 # clang is used for C++ and may be used for CUDA; nvcc is supported as the CUDA
 # compiler. Configuration-specific settings live in CMakePresets.json.
 if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR CMAKE_CXX_COMPILER_VERSION VERSION_LESS 20)
@@ -85,12 +87,26 @@ target_link_libraries(cu_managed_new_delete INTERFACE
     cu_managed::allocator
 )
 
+# Host-only consumer API. This is a compiled library because plain C++
+# translation units cannot include the CUDA allocator headers.
+add_library(cu_managed_host STATIC src/host_api.cu)
+set_target_properties(cu_managed_host PROPERTIES
+    EXPORT_NAME host
+    CUDA_SEPARABLE_COMPILATION ON
+)
+add_library(cu_managed::host ALIAS cu_managed_host)
+
+target_link_libraries(cu_managed_host PUBLIC
+    cu_managed::heap
+    CUDA::cudart
+)
+
 include(cmake/cu_managedHelpers.cmake)
 
 set(CMH_PACKAGE_INSTALL_DIR
     ${CMAKE_INSTALL_LIBDIR}/cmake/cu_managed)
 
-install(TARGETS cu_managed_allocator cu_managed_new_delete
+install(TARGETS cu_managed_allocator cu_managed_new_delete cu_managed_host
     EXPORT cu_managedTargets)
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(FILES cmake/cu_managedHelpers.cmake
@@ -201,6 +217,17 @@ cu_managed_enable_global_heap(cudamanagedheap_local)
 # Demonstrates the cu_managed_main convenience header (pinned-stack worker).
 add_executable(cudamanagedheap_managed_main examples/managed_main/main.cu)
 cu_managed_enable_managed_objects(cudamanagedheap_managed_main)
+add_test(NAME cu_managed_config_link_identity
+    COMMAND ${CMAKE_COMMAND}
+        -DCU_MANAGED_BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}
+        -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/tests/config_mismatch
+        -DBINARY_DIR=${CMAKE_CURRENT_BINARY_DIR}/config_mismatch
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/config_mismatch/run.cmake)
+
+add_test(NAME cudamanagedheap_managed_main
+    COMMAND cudamanagedheap_managed_main)
+set_tests_properties(cudamanagedheap_managed_main PROPERTIES
+    RESOURCE_LOCK gpu RUN_SERIAL TRUE)
 
 add_executable(test_cudamanagedheap_object tests/test_object.cu)
 target_link_libraries(test_cudamanagedheap_object PRIVATE gtest_main Threads::Threads)
@@ -217,6 +244,34 @@ target_link_libraries(test_local_heap PRIVATE gtest_main Threads::Threads)
 cu_managed_enable_global_heap(test_local_heap)
 gtest_discover_tests(test_local_heap
     TEST_PREFIX "test_local_heap."
+    PROPERTIES RESOURCE_LOCK gpu RUN_SERIAL TRUE
+    DISCOVERY_MODE PRE_TEST)
+
+add_executable(test_managedheap_large tests/test_large_allocations.cu)
+cu_managed_configure(test_managedheap_large
+    PAGESIZE 16384
+    MIN_CHUNK_SIZE 0x10
+    ACCESS_BLOCKS 8
+    REGIONSIZE 16
+    WASTEFACTOR 2
+    LARGE_ALLOCATIONS ON)
+target_link_libraries(test_managedheap_large PRIVATE
+    gtest_main Threads::Threads cu_managed::allocator)
+cu_managed_enable_global_heap(test_managedheap_large)
+gtest_discover_tests(test_managedheap_large
+    TEST_PREFIX "test_managedheap_large."
+    PROPERTIES RESOURCE_LOCK gpu RUN_SERIAL TRUE
+    DISCOVERY_MODE PRE_TEST)
+
+# Compile the host implementation into the test target so the host API is
+# exercised with the target's own configuration. This is also the model for the
+# future source-added host API variant.
+add_executable(test_host_api tests/test_host_api.cpp src/host_api.cu)
+cu_managed_enable_managed_objects(test_host_api)
+target_link_libraries(test_host_api PRIVATE gtest_main Threads::Threads
+    CUDA::cudart)
+gtest_discover_tests(test_host_api
+    TEST_PREFIX "test_host_api."
     PROPERTIES RESOURCE_LOCK gpu RUN_SERIAL TRUE
     DISCOVERY_MODE PRE_TEST)
 

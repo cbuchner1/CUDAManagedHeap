@@ -1,0 +1,90 @@
+#include <cu_managed/global_heap.cuh>
+#include <cu_managed/host.hpp>
+
+#include <cstdlib>
+
+namespace cu_managed
+{
+  namespace host
+  {
+    bool available() noexcept
+    {
+      try
+      {
+        detail::requireManagedMemory();
+        return true;
+      }
+      catch(...)
+      {
+        return false;
+      }
+    }
+
+    bool heapInitialized() noexcept
+    {
+      return hostHeap != nullptr;
+    }
+
+    void initHeap(std::size_t memsize, std::size_t maxmemsize)
+    {
+      cu_managed::initHeap(memsize, maxmemsize);
+    }
+
+    bool initHeapIfAvailable(std::size_t memsize, std::size_t maxmemsize)
+    {
+      return cu_managed::initHeapIfAvailable(memsize, maxmemsize);
+    }
+
+    void reinitHeap()
+    {
+      cu_managed::reinitHeap();
+    }
+
+    void destroyHeap()
+    {
+      cu_managed::destroyHeap();
+    }
+
+    void* allocate(std::size_t bytes)
+    {
+      return cu_managed::allocate(bytes);
+    }
+
+    void deallocate(void* ptr)
+    {
+      cu_managed::deallocate(ptr);
+    }
+
+    void* try_allocate(std::size_t bytes) noexcept
+    {
+      return cu_managed::try_allocate(bytes);
+    }
+
+    void try_deallocate(void* ptr) noexcept
+    {
+      cu_managed::try_deallocate(ptr);
+    }
+
+    void* allocate_or_malloc(std::size_t bytes)
+    {
+      if(hostHeap == nullptr)
+        return std::malloc(bytes);
+      if(!detail::onHeapDevice())
+        return nullptr;
+      if(!heap_config::large_allocations &&
+         bytes > static_cast<std::size_t>(UINT32_MAX))
+        return nullptr;
+      return hostHeap->alloc(bytes);
+    }
+
+    void deallocate_or_free(void* ptr) noexcept
+    {
+      if(ptr == nullptr)
+        return;
+      if(hostHeap == nullptr)
+        std::free(ptr);
+      else if(detail::onHeapDevice())
+        hostHeap->dealloc(ptr);
+    }
+  } // namespace host
+} // namespace cu_managed

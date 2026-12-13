@@ -47,6 +47,7 @@ Detailed documentation is split by topic:
 - [Managed objects](docs/managed-objects.md)
 - [Pinned-stack threads](docs/pinned-stack.md)
 - [Global device new/delete](docs/device-new-delete.md)
+- Host-only consumer API: `<cu_managed/host.hpp>`, `cu_managed::host`
 - [Known weaknesses](WEAKNESSES.md)
 - [Differences from the paper](PAPER_DIFFERENCES.md)
 - [Documentation index](docs/README.md)
@@ -71,7 +72,6 @@ installation.
 - `make()` host-side helper: [examples/make/main.cu](examples/make/main.cu)
 - Multi-translation-unit device `new`/`delete`: [docs/device-new-delete.md](docs/device-new-delete.md)
 - `cu_managed::Object` inheritance: [docs/managed-objects.md](docs/managed-objects.md)
-- `make()` host-side helper: [docs/managed-objects.md](docs/managed-objects.md)
 - Pinned-stack details and restrictions: [docs/pinned-stack.md](docs/pinned-stack.md)
 
 ## Additional Notes
@@ -91,6 +91,13 @@ clang; use the presets (or pass `CMAKE_CUDA_COMPILER` explicitly) to choose nvcc
 * support for multiple allocation arenas depending on e.g. the allocation size.
 
 * Extending the stress tests to longer randomized runs and optional host-only builds.
+
+* Multi-device support: a per-device heap map or explicit per-device heap
+  contexts, with device-ID guards and one heap per device.
+
+* Concurrent heap scopes: thread-local scopes or explicit heap contexts, so
+  workers can use private heaps while the main thread keeps the global heap.
+  See [Concurrency and scope limitations](docs/concurrency.md).
 
 
 ## Resources

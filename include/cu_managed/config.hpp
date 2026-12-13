@@ -18,6 +18,8 @@ namespace cu_managed
     static constexpr unsigned wastefactor = 2;
     static constexpr bool use_coalescing = true;
     static constexpr bool resetfreedpages = true;
+    static constexpr bool replace_device_new_delete = true;
+    static constexpr bool large_allocations = false;
     static constexpr unsigned minChunkSize = 0x10;
     static constexpr unsigned dataAlignment = 0x10;
 
@@ -36,6 +38,8 @@ namespace cu_managed
            ^ (static_cast<std::uint64_t>(wastefactor) << 32)
            ^ (static_cast<std::uint64_t>(use_coalescing) << 40)
            ^ (static_cast<std::uint64_t>(resetfreedpages) << 41)
+           ^ (static_cast<std::uint64_t>(replace_device_new_delete) << 49)
+           ^ (static_cast<std::uint64_t>(large_allocations) << 48)
            ^ (static_cast<std::uint64_t>(minChunkSize) << 42)
            ^ (static_cast<std::uint64_t>(dataAlignment) << 50)
            ^ (static_cast<std::uint64_t>(maxPoolPercent) << 58);

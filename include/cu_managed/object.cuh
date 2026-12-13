@@ -152,6 +152,9 @@ namespace cu_managed
 
     if(sizeof(T) > static_cast<std::size_t>(UINT32_MAX))
       throw std::bad_alloc();
+    if(heap.device() != detail::currentDevice())
+      throw std::logic_error(
+          "cu_managed::make_on: the heap belongs to a different CUDA device");
 
     void* memory = heap.alloc(sizeof(T));
     if(memory == nullptr)

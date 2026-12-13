@@ -5,7 +5,7 @@ is a separate executable, so the compile-time page size and minimum chunk size
 remain part of the tested binary rather than being hidden behind a runtime
 parameter. `tests/test_managedheap.cu` reads the per-target generated `cu_managed::heap_config`; CMake calls `cu_managed_configure()` for every configuration.
 
-There are 17 configurations and 23 tests per configuration (391 CTest cases), plus nine managed-object tests, three alignment tests, five device array new/delete tests, and three global-heap lifecycle tests, and three local-heap tests (414 total):
+There are 17 configurations and 24 tests per configuration (408 CTest cases), plus nine managed-object tests, three alignment tests, five device array new/delete tests, eight global-heap tests, three local-heap tests, four host-only API tests, one `cu_managed_main` example test, three large-allocation tests, and one link-time configuration identity test (445 total):
 
 * page sizes 4, 8, 16, 32, 64, and 128 KiB (with legal minimum chunks)
 * coalescing enabled and disabled

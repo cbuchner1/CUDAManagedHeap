@@ -5,6 +5,9 @@
 // include path earlier on the target's include path, shadowing this file.
 #include "config.hpp"
 
+#define CU_MANAGED_REPLACE_DEVICE_NEW_DELETE 1
+#define CU_MANAGED_LARGE_ALLOCATIONS 0
+
 namespace cu_managed
 {
   using heap_config = DefaultHeapConfig;

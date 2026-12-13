@@ -11,5 +11,8 @@
 - [Pinned-stack threads](pinned-stack.md) — pinned mapped worker stacks and
   `cu_managed_main`.
 - [Global device new/delete](device-new-delete.md) — opt-in RDC replacement.
+- [Error handling](error-handling.md) — two-layer host/device contract.
+- Host-only API: `<cu_managed/host.hpp>` for plain C++ consumers.
+- [Concurrency and scope limitations](concurrency.md) — current single-process model.
 - [Known weaknesses](../WEAKNESSES.md)
 - [Differences from the paper](../PAPER_DIFFERENCES.md)

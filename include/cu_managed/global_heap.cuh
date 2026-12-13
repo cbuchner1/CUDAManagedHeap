@@ -3,11 +3,15 @@
 #include <cuda_runtime.h>
 
 #include "allocator.cuh"
+#include "array_header.hpp"
 #include "config.hpp"
-#include "heap_config.hpp"
+#include <cu_managed/heap_config.hpp>
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <exception>
+#include <limits>
 #include <mutex>
 #include <new>
 #include <stdexcept>
@@ -37,6 +41,9 @@ namespace cu_managed
   // One host and one device pointer for the whole device-linked program.
   inline heap_t* hostHeap = nullptr;
   inline __device__ heap_t* deviceHeap = nullptr;
+
+  // Device that owns hostHeap. -1 when no global heap is active.
+  inline int heapDevice = -1;
 
   // Sizes of the last initialized pool, used by reinitHeap().
   inline std::size_t heapSize = 0;
@@ -82,6 +89,24 @@ namespace cu_managed
     // The pool is a single cudaMallocManaged() range reserved up front, so the
     // safe default is a percentage of currently free device memory rather than
     // nominal total VRAM.
+    inline int currentDevice()
+    {
+      int device = 0;
+      CUDA_CHECKED_CALL(cudaGetDevice(&device));
+      return device;
+    }
+
+    inline bool onHeapDevice() noexcept
+    {
+      int device = 0;
+      if(cudaGetDevice(&device) != cudaSuccess)
+      {
+        cudaGetLastError();
+        return false;
+      }
+      return device == heapDevice;
+    }
+
     inline std::size_t availableDeviceMemory()
     {
       std::size_t freeBytes = 0;
@@ -118,53 +143,71 @@ namespace cu_managed
             "this process");
       }
 
-      if(maxmemsize == 0)
-        maxmemsize = availableDeviceMemory();
-      if(maxmemsize < memsize)
-        maxmemsize = memsize;
-
+      heapDevice = currentDevice();
       try
       {
-        hostHeap = createHeap(memsize, maxmemsize);
-      }
-      catch(const CUDA::error&)
-      {
-        if(maxmemsize == memsize)
+        if(maxmemsize == 0)
+          maxmemsize = availableDeviceMemory();
+        if(maxmemsize < memsize)
+          maxmemsize = memsize;
+
+        try
+        {
+          hostHeap = createHeap(memsize, maxmemsize);
+        }
+        catch(const CUDA::error&)
+        {
+          if(maxmemsize == memsize)
+            throw;
+          maxmemsize = memsize;
+          hostHeap = createHeap(memsize, maxmemsize);
+        }
+
+        try
+        {
+          CUDA_CHECKED_CALL(cudaMemcpyToSymbol(
+              deviceHeap, &hostHeap, sizeof(heap_t*), 0, cudaMemcpyHostToDevice));
+        }
+        catch(...)
+        {
+          delete hostHeap;
+          hostHeap = nullptr;
           throw;
-        maxmemsize = memsize;
-        hostHeap = createHeap(memsize, maxmemsize);
-      }
+        }
 
-      try
-      {
-        CUDA_CHECKED_CALL(cudaMemcpyToSymbol(
-            deviceHeap, &hostHeap, sizeof(heap_t*), 0, cudaMemcpyHostToDevice));
+        heapSize = memsize;
+        heapMaxSize = maxmemsize;
+        initializedConfigSignature() = signature;
       }
       catch(...)
       {
-        delete hostHeap;
-        hostHeap = nullptr;
+        heapDevice = -1;
         throw;
       }
-
-      heapSize = memsize;
-      heapMaxSize = maxmemsize;
-      initializedConfigSignature() = signature;
     }
 
     inline void destroyHeapLocked()
     {
       if(hostHeap == nullptr)
         return;
+      if(!onHeapDevice())
+        throw std::logic_error(
+            "cu_managed: the global heap belongs to a different CUDA device");
 
       CUDA_CHECKED_CALL(cudaDeviceSynchronize());
       delete hostHeap;
       hostHeap = nullptr;
+      heapDevice = -1;
       CUDA_CHECKED_CALL(cudaMemcpyToSymbol(
           deviceHeap, &hostHeap, sizeof(heap_t*), 0, cudaMemcpyHostToDevice));
     }
   } // namespace detail
 
+  // Lifecycle contract: initHeap/destroyHeap are serialized against each other,
+  // but they are not a lock around allocation. No host thread may call
+  // allocate/deallocate, and no kernel may still use the heap, while
+  // destroyHeap() runs. destroyHeap() synchronizes CUDA work first, but it
+  // cannot protect concurrent host allocations.
   __host__ inline void initHeap(std::size_t memsize = 8U * 1024U * 1024U,
                                 std::size_t maxmemsize = 0)
   {
@@ -173,6 +216,8 @@ namespace cu_managed
     detail::initHeapLocked(memsize, maxmemsize);
   }
 
+  // Synchronizes CUDA work, then frees the heap. The caller must ensure that no
+  // allocation is in flight; see the lifecycle contract above.
   __host__ inline void destroyHeap()
   {
     std::lock_guard<std::mutex> lock(detail::heapMutex());
@@ -208,7 +253,9 @@ namespace cu_managed
 
   // RAII owner for the global heap. Construction fails loudly if the heap is
   // already active or no suitable device is available; nested scopes are
-  // therefore rejected instead of silently destroying an outer heap.
+  // therefore rejected instead of silently destroying an outer heap. If
+  // destruction fails, the destructor logs the error and calls
+  // std::terminate(): leaving a half-destroyed global heap behind is worse.
   class heap_scope
   {
   public:
@@ -227,9 +274,20 @@ namespace cu_managed
       {
         destroyHeap();
       }
+      catch(const std::exception& error)
+      {
+        std::fprintf(stderr,
+                     "cu_managed::heap_scope: failed to destroy the global "
+                     "heap: %s\n",
+                     error.what());
+        std::terminate();
+      }
       catch(...)
       {
-        // A destructor must not throw. Explicit destroyHeap() reports errors.
+        std::fprintf(stderr,
+                     "cu_managed::heap_scope: failed to destroy the global "
+                     "heap: unknown error\n");
+        std::terminate();
       }
     }
 
@@ -261,23 +319,54 @@ namespace cu_managed
   // replacement operators are compiled against one symbol type. The previous
   // device heap is restored when the scope ends. This is process/device-wide
   // state, not a per-thread setting, so do not use concurrent scopes.
+  //
+  // If restoring the previous heap fails, the destructor logs the error and
+  // calls std::terminate(): continuing with a deviceHeap pointer that may point
+  // at a destroyed local heap would be worse than terminating.
   class device_heap_scope
   {
   public:
     __host__ explicit device_heap_scope(heap_t& heap)
-        : previous_(readDeviceHeap())
     {
+      const int current = detail::currentDevice();
+      if(heap.device() != current)
+        throw std::logic_error(
+            "cu_managed::device_heap_scope: the heap belongs to a different "
+            "CUDA device");
+      device_ = current;
+      previous_ = readDeviceHeap();
       writeDeviceHeap(&heap);
     }
 
     ~device_heap_scope() noexcept
     {
+      int current = -1;
+      if(cudaGetDevice(&current) != cudaSuccess || current != device_)
+      {
+        cudaGetLastError();
+        std::fprintf(stderr,
+                     "cu_managed::device_heap_scope: the current device "
+                     "changed before the scope was restored\n");
+        std::terminate();
+      }
       try
       {
         writeDeviceHeap(previous_);
       }
+      catch(const std::exception& error)
+      {
+        std::fprintf(stderr,
+                     "cu_managed::device_heap_scope: failed to restore the "
+                     "previous device heap: %s\n",
+                     error.what());
+        std::terminate();
+      }
       catch(...)
       {
+        std::fprintf(stderr,
+                     "cu_managed::device_heap_scope: failed to restore the "
+                     "previous device heap: unknown error\n");
+        std::terminate();
       }
     }
 
@@ -286,14 +375,15 @@ namespace cu_managed
 
   private:
     heap_t* previous_ = nullptr;
+    int device_ = -1;
   };
 
   __device__ inline void* allocDevice(std::size_t count)
   {
-    if(count > static_cast<std::size_t>(UINT32_MAX))
+    if(!heap_config::large_allocations &&
+       count > static_cast<std::size_t>(UINT32_MAX))
       __trap();
-    const std::uint32_t bytes =
-        count == 0 ? 1u : static_cast<std::uint32_t>(count);
+    const std::size_t bytes = count == 0 ? 1 : count;
     if(deviceHeap == nullptr)
       __trap();
     void* ptr = deviceHeap->alloc(bytes);
@@ -316,10 +406,14 @@ namespace cu_managed
 #if defined(__CUDA_ARCH__)
     return allocDevice(bytes);
 #else
-    if(bytes > static_cast<std::size_t>(UINT32_MAX))
+    if(!heap_config::large_allocations &&
+       bytes > static_cast<std::size_t>(UINT32_MAX))
       throw std::bad_alloc();
     if(hostHeap == nullptr)
       throw std::bad_alloc();
+    if(!detail::onHeapDevice())
+      throw std::logic_error(
+          "cu_managed: the global heap belongs to a different CUDA device");
     void* ptr = hostHeap->alloc(bytes);
     if(ptr == nullptr)
       throw std::bad_alloc();
@@ -333,20 +427,91 @@ namespace cu_managed
     freeDevice(ptr);
 #else
     if(ptr != nullptr && hostHeap != nullptr)
+    {
+      if(!detail::onHeapDevice())
+        throw std::logic_error(
+            "cu_managed: the global heap belongs to a different CUDA device");
       hostHeap->dealloc(ptr);
+    }
 #endif
   }
 
-  // Element count header for allocate_array()/deallocate_array(). It is large
-  // enough to hold the 32-bit count and to keep the payload aligned for T.
-  template<class T>
-  constexpr std::size_t array_header_bytes()
+  // Portable non-throwing layer. These functions never throw and never trap:
+  // they return nullptr on allocation failure and do nothing for a null
+  // pointer. They are the APIs to use when the caller must recover.
+  __host__ __device__ inline void* try_allocate(std::size_t bytes) noexcept
   {
-    constexpr std::size_t minimum = sizeof(std::uint32_t) > alignof(T)
-        ? sizeof(std::uint32_t)
-        : alignof(T);
-    return (minimum + alignof(T) - 1) / alignof(T) * alignof(T);
+    if(bytes == 0)
+      bytes = 1;
+    if(!heap_config::large_allocations &&
+       bytes > static_cast<std::size_t>(UINT32_MAX))
+      return nullptr;
+
+#if defined(__CUDA_ARCH__)
+    if(deviceHeap == nullptr)
+      return nullptr;
+    return deviceHeap->alloc(bytes);
+#else
+    if(hostHeap == nullptr || !detail::onHeapDevice())
+      return nullptr;
+    try
+    {
+      return hostHeap->alloc(bytes);
+    }
+    catch(...)
+    {
+      return nullptr;
+    }
+#endif
   }
+
+  __host__ __device__ inline void try_deallocate(void* ptr) noexcept
+  {
+    if(ptr == nullptr)
+      return;
+#if defined(__CUDA_ARCH__)
+    if(deviceHeap != nullptr)
+      deviceHeap->dealloc(ptr);
+#else
+    if(hostHeap != nullptr)
+    {
+      if(!detail::onHeapDevice())
+        return;
+      try
+      {
+        hostHeap->dealloc(ptr);
+      }
+      catch(...)
+      {
+      }
+    }
+#endif
+  }
+
+  // Explicit device-side convenience layer. These functions are __device__
+  // only, so host code cannot accidentally select the trapping behavior.
+  namespace device
+  {
+    __device__ inline void* allocate(std::size_t bytes)
+    {
+      return cu_managed::allocate(bytes);
+    }
+
+    __device__ inline void deallocate(void* ptr) noexcept
+    {
+      cu_managed::deallocate(ptr);
+    }
+
+    __device__ inline void* try_allocate(std::size_t bytes) noexcept
+    {
+      return cu_managed::try_allocate(bytes);
+    }
+
+    __device__ inline void try_deallocate(void* ptr) noexcept
+    {
+      cu_managed::try_deallocate(ptr);
+    }
+  } // namespace device
 
   // Canonical constructed array helpers. They allocate raw storage, default-
   // construct every element, store the element count in a header, and destroy
@@ -357,7 +522,10 @@ namespace cu_managed
   {
     static_assert(alignof(T) <= heap_config::dataAlignment,
                   "T requires more alignment than the managed heap provides");
-    if(count > static_cast<std::size_t>(UINT32_MAX) / sizeof(T))
+    if(count > static_cast<std::size_t>(UINT32_MAX) ||
+       (!heap_config::large_allocations &&
+        count > static_cast<std::size_t>(UINT32_MAX) / sizeof(T)) ||
+       count > (std::numeric_limits<std::size_t>::max() - array_header_bytes<T>()) / sizeof(T))
     {
 #if defined(__CUDA_ARCH__)
       __trap();
@@ -411,7 +579,9 @@ namespace cu_managed
   {
     static_assert(alignof(T) <= heap_config::dataAlignment,
                   "T requires more alignment than the managed heap provides");
-    if(count > static_cast<std::size_t>(UINT32_MAX) / sizeof(T))
+    if(count > static_cast<std::size_t>(UINT32_MAX) ||
+       (!heap_config::large_allocations &&
+        count > static_cast<std::size_t>(UINT32_MAX) / sizeof(T)))
     {
 #if defined(__CUDA_ARCH__)
       __trap();
@@ -433,7 +603,14 @@ namespace cu_managed
   template<class Heap>
   __host__ __device__ inline void* allocate_on(Heap& heap, std::size_t bytes)
   {
-    if(bytes > static_cast<std::size_t>(UINT32_MAX))
+#if !defined(__CUDA_ARCH__)
+    if(heap.device() != detail::currentDevice())
+      throw std::logic_error(
+          "cu_managed::allocate_on: the heap belongs to a different CUDA "
+          "device");
+#endif
+    if(!Heap::supports_large_allocations &&
+       bytes > static_cast<std::size_t>(UINT32_MAX))
     {
 #if defined(__CUDA_ARCH__)
       __trap();
@@ -462,8 +639,15 @@ namespace cu_managed
   template<class Heap>
   __host__ __device__ inline void deallocate_on(Heap& heap, void* ptr)
   {
-    if(ptr != nullptr)
-      heap.dealloc(ptr);
+    if(ptr == nullptr)
+      return;
+#if !defined(__CUDA_ARCH__)
+    if(heap.device() != detail::currentDevice())
+      throw std::logic_error(
+          "cu_managed::deallocate_on: the heap belongs to a different CUDA "
+          "device");
+#endif
+    heap.dealloc(ptr);
   }
 
   template<class Heap>
@@ -478,7 +662,10 @@ namespace cu_managed
     using HeapType = std::remove_reference_t<Heap>;
     static_assert(alignof(T) <= HeapType::alignment(),
                   "T requires more alignment than the heap provides");
-    if(count > static_cast<std::size_t>(UINT32_MAX) / sizeof(T))
+    if(count > static_cast<std::size_t>(UINT32_MAX) ||
+       (!Heap::supports_large_allocations &&
+        count > static_cast<std::size_t>(UINT32_MAX) / sizeof(T)) ||
+       count > (std::numeric_limits<std::size_t>::max() - array_header_bytes<T>()) / sizeof(T))
     {
 #if defined(__CUDA_ARCH__)
       __trap();

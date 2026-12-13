@@ -5,6 +5,7 @@ The installable interface targets are:
 ```text
 cu_managed::allocator   # managed heap headers
 cu_managed::heap        # global device new/delete header
+cu_managed::host        # compiled host-only consumer API
 ```
 
 Use it from a parent project:
@@ -29,6 +30,8 @@ cu_managed_configure(my_app
     DATA_ALIGNMENT 16
     RESET_FREED_PAGES ON
     USE_COALESCING ON
+    REPLACE_DEVICE_NEW_DELETE ON
+    LARGE_ALLOCATIONS OFF
     MAX_POOL_PERCENT 90)
 ```
 
@@ -37,6 +40,64 @@ Without a call, the installed default header aliases `heap_config` to
 `DefaultHeapConfig`. Keeping the configuration in one generated header replaces
 the old `CMH_NEWDELETE_HEAPARGS`/`CMH_MIN_CHUNK_SIZE`/`CMH_DATA_ALIGNMENT`
 macros.
+
+`REPLACE_DEVICE_NEW_DELETE` is recorded in both the generated config and
+`CU_MANAGED_REPLACE_DEVICE_NEW_DELETE`. It is the only switch for device
+`new`/`delete` replacement; there is no per-TU override.
+
+## Link-time configuration identity
+
+Each generated `heap_config.hpp` defines `CU_MANAGED_CONFIG_ID` and references a
+configuration-specific anchor symbol. `cu_managed_configure()` creates an
+anchor object for that configuration and links it into final executables and
+shared/module libraries. Static and object libraries only carry the reference.
+
+Consequences:
+
+- two different configurations in one final link fail at link time (undefined
+  configuration anchor or duplicate common anchor) instead of silently mixing
+  heap layouts;
+- all final targets in a device link should call `cu_managed_configure()` with
+  the same configuration as the libraries they consume;
+- the check is strongest for static/object libraries and executable/shared
+  targets built through these CMake helpers. A shared-library boundary or a
+  target that never calls `cu_managed_configure()` falls back to the runtime
+  signature check in `initHeap()`.
+
+Scope limitations:
+
+- The check only covers targets that call `cu_managed_configure()`. A target
+  that includes the installed default header is outside the anchor mechanism
+  and must still match at runtime.
+- Static and object libraries only carry a reference. The anchor is linked by
+  final executables and shared/module libraries, so a configuration mismatch
+  is normally reported as an undefined configuration symbol; if both anchor
+  objects are pulled into one link, it is reported as a duplicate common
+  symbol instead.
+- A shared-library boundary is not fully checked at link time. The runtime
+  signature in `initHeap()` remains the fallback.
+- Numeric configuration values are normalized before hashing, so `0x10` and
+  `16` produce the same identity. Boolean values are canonicalized to 1/0 as
+  well.
+- `cu_managed::host` is a precompiled library built with CUDAManagedHeap's
+  default configuration. `cu_managed_configure(target)` does **not**
+  reconfigure it. This is not limited to `LARGE_ALLOCATIONS`: every generated
+  field changes `heap_config`, `heap_t`, or its behavior. Page size, access
+  blocks, region size, waste factor, minimum chunk size, alignment, coalescing,
+  reset-freed-pages, max-pool-percent, replacement mode, and large-allocation
+  mode must all match the host library. Do not combine the host API with a
+  target using a non-default configuration unless the host library was built
+  with the same configuration.
+- A program that never calls `initHeap()` cannot be checked by the runtime
+  signature.
+
+Targets that only include the installed default header are not part of the
+link-time identity and must still match at runtime.
+
+`LARGE_ALLOCATIONS` is off by default. Turning it on widens the PTE chunk-size
+field to 64 bits and enables single allocations above 4 GiB. The extra four
+bytes per PTE and 64-bit page-based atomics are paid only by targets that opt
+in.
 
 ## Choosing the heap integration
 
@@ -55,6 +116,23 @@ For managed objects that only need class-specific allocation:
 cu_managed_enable_managed_objects(my_app)
 ```
 
+For plain C++ translation units, link the compiled host API:
+
+```cmake
+cu_managed_enable_host_api(my_app)
+```
+
+This provides `<cu_managed/host.hpp>` with `host::initHeap`,
+`host::allocate`/`deallocate`, `host::allocate_array`/`deallocate_array`, and
+`host::make`.
+
+The source is plain C++: it can be compiled by g++/clang++ without CUDA
+compilation. The **link still requires CUDA**: `cu_managed::host` is a compiled
+CUDA static library that links `CUDA::cudart`, and CMake performs the device
+link step for the final target. This is not a CUDA-free binary API; it only
+removes the need for CUDA-specific source code and project-specific heap
+facades.
+
 This links `cu_managed::allocator` and enables RDC/device linking without the
 global replacement.
 
@@ -70,8 +148,8 @@ Use `<cu_managed/heap.cuh>` for global device `new`/`delete`:
 #include <cu_managed/heap.cuh>
 ```
 
-Define `CMH_DO_NOT_REPLACE_HEAP=1` before the first inclusion to include
-`heap.cuh` without installing the replacements. Prefer
+Set `REPLACE_DEVICE_NEW_DELETE OFF` in `cu_managed_configure()` to include the
+heap API without installing the replacements. Prefer
 `<cu_managed/allocator.cuh>` when only the allocator is needed.
 
 Set `CMAKE_CUDA_ARCHITECTURES` to a supported architecture (for example `70`);

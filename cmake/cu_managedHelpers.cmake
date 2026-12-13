@@ -26,7 +26,7 @@ function(cu_managed_configure target)
     cu_managed_check_target(cu_managed_configure ${target})
 
     cmake_parse_arguments(CMH_CONFIGURE ""
-        "PAGESIZE;ACCESS_BLOCKS;REGIONSIZE;WASTEFACTOR;MIN_CHUNK_SIZE;DATA_ALIGNMENT;MAX_POOL_PERCENT;USE_COALESCING;RESET_FREED_PAGES"
+        "PAGESIZE;ACCESS_BLOCKS;REGIONSIZE;WASTEFACTOR;MIN_CHUNK_SIZE;DATA_ALIGNMENT;MAX_POOL_PERCENT;USE_COALESCING;RESET_FREED_PAGES;REPLACE_DEVICE_NEW_DELETE;LARGE_ALLOCATIONS"
         "" ${ARGN})
 
     if(NOT DEFINED CMH_CONFIGURE_PAGESIZE)
@@ -56,6 +56,12 @@ function(cu_managed_configure target)
     if(NOT DEFINED CMH_CONFIGURE_RESET_FREED_PAGES)
         set(CMH_CONFIGURE_RESET_FREED_PAGES ON)
     endif()
+    if(NOT DEFINED CMH_CONFIGURE_REPLACE_DEVICE_NEW_DELETE)
+        set(CMH_CONFIGURE_REPLACE_DEVICE_NEW_DELETE ON)
+    endif()
+    if(NOT DEFINED CMH_CONFIGURE_LARGE_ALLOCATIONS)
+        set(CMH_CONFIGURE_LARGE_ALLOCATIONS OFF)
+    endif()
 
     if(CMH_CONFIGURE_USE_COALESCING)
         set(CMH_USE_COALESCING true)
@@ -67,14 +73,53 @@ function(cu_managed_configure target)
     else()
         set(CMH_RESET_FREED_PAGES false)
     endif()
+    if(CMH_CONFIGURE_REPLACE_DEVICE_NEW_DELETE)
+        set(CMH_REPLACE_DEVICE_NEW_DELETE 1)
+    else()
+        set(CMH_REPLACE_DEVICE_NEW_DELETE 0)
+    endif()
+    if(CMH_CONFIGURE_LARGE_ALLOCATIONS)
+        set(CMH_LARGE_ALLOCATIONS 1)
+    else()
+        set(CMH_LARGE_ALLOCATIONS 0)
+    endif()
 
-    set(CMH_PAGESIZE ${CMH_CONFIGURE_PAGESIZE})
-    set(CMH_ACCESS_BLOCKS ${CMH_CONFIGURE_ACCESS_BLOCKS})
-    set(CMH_REGIONSIZE ${CMH_CONFIGURE_REGIONSIZE})
-    set(CMH_WASTEFACTOR ${CMH_CONFIGURE_WASTEFACTOR})
-    set(CMH_MIN_CHUNK_SIZE ${CMH_CONFIGURE_MIN_CHUNK_SIZE})
-    set(CMH_DATA_ALIGNMENT ${CMH_CONFIGURE_DATA_ALIGNMENT})
-    set(CMH_MAX_POOL_PERCENT ${CMH_CONFIGURE_MAX_POOL_PERCENT})
+    # Normalize numeric spelling before generating the header and identity.
+    # This makes 0x10 and 16 produce the same configuration.
+    math(EXPR CMH_PAGESIZE "${CMH_CONFIGURE_PAGESIZE}" OUTPUT_FORMAT DECIMAL)
+    math(EXPR CMH_ACCESS_BLOCKS "${CMH_CONFIGURE_ACCESS_BLOCKS}" OUTPUT_FORMAT DECIMAL)
+    math(EXPR CMH_REGIONSIZE "${CMH_CONFIGURE_REGIONSIZE}" OUTPUT_FORMAT DECIMAL)
+    math(EXPR CMH_WASTEFACTOR "${CMH_CONFIGURE_WASTEFACTOR}" OUTPUT_FORMAT DECIMAL)
+    math(EXPR CMH_MIN_CHUNK_SIZE "${CMH_CONFIGURE_MIN_CHUNK_SIZE}" OUTPUT_FORMAT DECIMAL)
+    math(EXPR CMH_DATA_ALIGNMENT "${CMH_CONFIGURE_DATA_ALIGNMENT}" OUTPUT_FORMAT DECIMAL)
+    math(EXPR CMH_MAX_POOL_PERCENT "${CMH_CONFIGURE_MAX_POOL_PERCENT}" OUTPUT_FORMAT DECIMAL)
+
+    # Link-time configuration identity. Every TU that includes the generated
+    # header references a configuration-specific anchor symbol. Final
+    # executables/shared libraries link an object that defines both that symbol
+    # and the common anchor symbol. Two different configurations in one link
+    # therefore produce either an undefined reference or a duplicate-symbol
+    # error instead of silently mixing heap layouts.
+    set(_cmh_config_key
+        "${CMH_PAGESIZE};${CMH_ACCESS_BLOCKS};${CMH_REGIONSIZE};"
+        "${CMH_WASTEFACTOR};${CMH_MIN_CHUNK_SIZE};${CMH_DATA_ALIGNMENT};"
+        "${CMH_MAX_POOL_PERCENT};${CMH_USE_COALESCING};"
+        "${CMH_RESET_FREED_PAGES};${CMH_REPLACE_DEVICE_NEW_DELETE};"
+        "${CMH_LARGE_ALLOCATIONS}")
+    string(SHA256 _cmh_config_hash "${_cmh_config_key}")
+    string(SUBSTRING "${_cmh_config_hash}" 0 16 CMH_CONFIG_ID)
+
+    set(_cmh_anchor_target "cu_managed_config_anchor_${CMH_CONFIG_ID}")
+    if(NOT TARGET "${_cmh_anchor_target}")
+        set(_cmh_anchor_dir
+            "${CMAKE_CURRENT_BINARY_DIR}/cu_managed_anchors/${CMH_CONFIG_ID}")
+        file(MAKE_DIRECTORY "${_cmh_anchor_dir}")
+        file(WRITE "${_cmh_anchor_dir}/anchor.cpp"
+            "extern \"C\" const char cu_managed_config_anchor_${CMH_CONFIG_ID} = 0;\n"
+            "extern \"C\" const char cu_managed_config_anchor = 0;\n")
+        add_library(${_cmh_anchor_target} OBJECT
+            "${_cmh_anchor_dir}/anchor.cpp")
+    endif()
 
     set(_cmh_config_dir
         "${CMAKE_CURRENT_BINARY_DIR}/${target}_cu_managed_config/include")
@@ -84,6 +129,15 @@ function(cu_managed_configure target)
         "${_cmh_config_dir}/cu_managed/heap_config.hpp"
         @ONLY)
     target_include_directories(${target} BEFORE PRIVATE "${_cmh_config_dir}")
+
+    # Only final link products define the common anchor symbol. Static and
+    # object libraries carry the configuration-specific reference instead, so
+    # they can be linked into a matching executable without duplicating the
+    # anchor object.
+    get_target_property(_cmh_target_type ${target} TYPE)
+    if(_cmh_target_type MATCHES "^(EXECUTABLE|SHARED_LIBRARY|MODULE_LIBRARY)$")
+        target_link_libraries(${target} PRIVATE ${_cmh_anchor_target})
+    endif()
 endfunction()
 
 function(cu_managed_enable_global_heap target)
@@ -111,6 +165,11 @@ function(cu_managed_enable_global_heap target)
     # Do not set CUDA_RESOLVE_DEVICE_SYMBOLS here. Device linking is normally
     # deferred to the final executable/shared library so multiple static
     # libraries can resolve their device symbols together.
+endfunction()
+
+function(cu_managed_enable_host_api target)
+    cu_managed_check_target(cu_managed_enable_host_api ${target})
+    target_link_libraries(${target} PRIVATE cu_managed::host)
 endfunction()
 
 function(cu_managed_enable_managed_objects target)

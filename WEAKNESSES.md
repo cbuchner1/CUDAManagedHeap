@@ -3,10 +3,11 @@
 This document records the main structural, concurrency, performance, and API
 weaknesses of CUDAManagedHeap as it is currently implemented. It is meant as a
 review checklist and a guide for future changes, not as a claim that the tested
-paths are incorrect. The current suite covers 17 heap configurations and 23
-tests per configuration (391 CTest cases), plus nine managed-object tests,
-three alignment tests, five array new/delete tests, three global-heap lifecycle
-tests, and three local-heap tests (414 total).
+paths are incorrect. The current suite covers 17 heap configurations and 24
+tests per configuration (408 CTest cases), plus nine managed-object tests,
+three alignment tests, five array new/delete tests, eight global-heap tests,
+three local-heap tests, four host-only API tests, one `cu_managed_main`
+example test, three large-allocation tests, and one link-time configuration identity test (445 total).
 
 ## Summary
 

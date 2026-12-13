@@ -38,6 +38,8 @@
 #include <stdio.h>
 
 #include <cstddef>
+#include <cstdint>
+#include <type_traits>
 
 #ifndef __CUDA_ARCH__
 #include <thread>
@@ -75,6 +77,18 @@ namespace GPUTools
     // minimum chunk size without exposing private members.
     static constexpr uint alignment() { return Config::dataAlignment; }
     static constexpr uint minimum_chunk_size() { return Config::minChunkSize; }
+
+    // Device that created this heap. Host-side high-level APIs use this to
+    // reject use from a different device.
+    __host__ __device__ int device() const { return _device; }
+
+    // Page-table chunk sizes are 32-bit by default. Large-allocation mode
+    // stores them in 64 bits, which costs four extra bytes per PTE and 64-bit
+    // atomics on the page-based paths.
+    using chunk_size_t = std::conditional_t<Config::large_allocations,
+                                            unsigned long long,
+                                            std::uint32_t>;
+    static constexpr bool supports_large_allocations = Config::large_allocations;
 
     /**
      * Allocate the ManagedHeap object in CUDA managed memory
@@ -198,7 +212,7 @@ namespace GPUTools
      */
     struct PTE
     {
-      uint chunksize;
+      chunk_size_t chunksize;
       uint count;
       uint bitmask;
 
@@ -262,6 +276,7 @@ namespace GPUTools
     uint _firstFreePageBased;
     uint _firstfreeblock;
     void *_pool;
+    int _device = -1;
 
     /**
      * randInit should create an random offset which can be used
@@ -345,7 +360,7 @@ namespace GPUTools
     {
       uint segments = fullsegments + (additional_chunks > 0 ? 1 : 0);
       uint spot = randInit() % segments;
-      uint mask = SWatomicLoad((uint*)&_ptes[page].bitmask);
+      uint mask = SWatomicLoad(&_ptes[page].bitmask);
       if((mask & (1u << spot)) != 0)
         spot = nextspot(mask, spot, segments);
       uint tries = segments - SWpopc(mask);
@@ -398,8 +413,8 @@ namespace GPUTools
         _ptes[page].chunksize = 0;
         SWthreadfence_system();
         SWatomicSub((uint*)&_ptes[page].count, pagesize);
-        if(SWatomicLoad((uint*)&_ptes[page].count) == 0u &&
-           SWatomicLoad((uint*)&_ptes[page].chunksize) != 0u)
+        if(SWatomicLoad(&_ptes[page].count) == 0u &&
+           SWatomicLoad(&_ptes[page].chunksize) != 0u)
           continue;
         return;
       }
@@ -415,12 +430,12 @@ namespace GPUTools
     {
       void* chunk_ptr = NULL;
       // A page with a count of at least pagesize is being reset.
-      if(SWatomicLoad((uint*)&_ptes[page].count) >= pagesize)
+      if(SWatomicLoad(&_ptes[page].count) >= pagesize)
         return NULL;
       //increase the fill level
       uint filllevel = SWatomicAdd((uint*)&(_ptes[page].count), 1u);
       //recheck chunk size (it could be that the page got freed in the meanwhile...)
-      if(!resetfreedpages || SWatomicLoad((uint*)&_ptes[page].chunksize) == chunksize)
+      if(!resetfreedpages || SWatomicLoad(&_ptes[page].chunksize) == chunksize)
       {
         if(chunksize <= HierarchyThreshold)
         {
@@ -480,7 +495,7 @@ namespace GPUTools
 
       if(chunk_ptr != 0)
       {
-        SWatomicExch((uint*)&_ptes[page].chunksize, chunksize);
+        SWatomicExch(&_ptes[page].chunksize, static_cast<chunk_size_t>(chunksize));
         SWthreadfence_system();
         SWatomicExch((uint*)&_ptes[page].count, 1u);
         return chunk_ptr;
@@ -489,7 +504,7 @@ namespace GPUTools
       // Leave a truly empty page if formatting a fresh page failed.
       _page[page].init();
       SWatomicExch((uint*)&_ptes[page].bitmask, 0u);
-      SWatomicExch((uint*)&_ptes[page].chunksize, 0u);
+      SWatomicExch(&_ptes[page].chunksize, chunk_size_t(0));
       SWthreadfence_system();
       SWatomicExch((uint*)&_ptes[page].count, 0u);
       return 0;
@@ -590,14 +605,14 @@ namespace GPUTools
               uint regionend = std::min((region+1)*regionsize, active);
               for( ; ptetry < regionend; ++ptetry)
               {
-                uint chunksize = SWatomicLoad((uint*)&_ptes[ptetry].chunksize);
+                chunk_size_t chunksize = SWatomicLoad(&_ptes[ptetry].chunksize);
                 if(chunksize >= bytes && chunksize <= maxchunksize && chunksize < pagesize)
                 {
-                  void * res = tryUsePage(ptetry, chunksize);
+                  void * res = tryUsePage(ptetry, static_cast<uint>(chunksize));
                   if(res != 0)  return res;
                 }
                 else if(chunksize == 0 &&
-                        SWatomicLoad((uint*)&_ptes[ptetry].count) == 0u)
+                        SWatomicLoad(&_ptes[ptetry].count) == 0u)
                 {
                   // Reserve the page with the count lock, initialize its mask
                   // area, and allocate the first chunk before publishing it as
@@ -607,7 +622,7 @@ namespace GPUTools
                   if(oldcount == 0u)
                   {
                     uint new_chunksize = std::max(bytes, static_cast<uint>(minChunkSize1));
-                    uint check = SWatomicLoad((uint*)&_ptes[ptetry].chunksize);
+                    uint check = SWatomicLoad(&_ptes[ptetry].chunksize);
                     if(check == 0u)
                     {
                       void * res = formatPageAndAllocate(ptetry, new_chunksize);
@@ -701,7 +716,7 @@ namespace GPUTools
      * @param bytes number of overall bytes to mark pages for
      * @return true on success, false if one of the pages is not free
      */
-    __host__ __device__ bool markpages(uint startpage, uint pages, uint bytes)
+    __host__ __device__ bool markpages(uint startpage, uint pages, std::size_t bytes)
     {
       int abortPage = -1;
       for(uint trypage = startpage; trypage < startpage + pages; ++trypage)
@@ -714,7 +729,7 @@ namespace GPUTools
           abortPage = trypage;
           break;
         }
-        uint old = SWatomicCAS((uint*)&_ptes[trypage].chunksize, 0u, bytes);
+        uint old = SWatomicCAS(&_ptes[trypage].chunksize, chunk_size_t(0), static_cast<chunk_size_t>(bytes));
         if(old != 0)
         {
           SWatomicSub((uint*)&_ptes[trypage].count, pagesize);
@@ -730,7 +745,7 @@ namespace GPUTools
       }
       for(uint trypage = startpage; trypage < abortPage; ++trypage)
       {
-        SWatomicCAS((uint*)&_ptes[trypage].chunksize, bytes, 0u);
+        SWatomicCAS(&_ptes[trypage].chunksize, static_cast<chunk_size_t>(bytes), chunk_size_t(0));
         SWatomicSub((uint*)&_ptes[trypage].count, pagesize);
       }
       return false;
@@ -743,20 +758,23 @@ namespace GPUTools
      * @param bytes number of overall bytes to mark pages for
      * @return pointer to the first page to use, 0 if we were unable to use all the requested pages
      */
-    __host__ __device__ void* allocPageBasedSingleRegion(uint startpage, uint endpage, uint bytes)
+    __host__ __device__ void* allocPageBasedSingleRegion(uint startpage, uint endpage, std::size_t bytes)
     {
-      uint pagestoalloc = divup(bytes, pagesize);
-      uint freecount = 0;
+      const std::size_t pagestoalloc = divup(bytes, static_cast<std::size_t>(pagesize));
+      if(pagestoalloc > _maxpages)
+        return 0;
+      const uint pages = static_cast<uint>(pagestoalloc);
+      std::size_t freecount = 0;
       bool left_free = false;
       for(uint search_page = startpage+1; search_page > endpage; )
       {
         --search_page;
-        if(SWatomicLoad((uint*)&_ptes[search_page].chunksize) == 0)
+        if(SWatomicLoad(&_ptes[search_page].chunksize) == 0)
         {
           if(++freecount == pagestoalloc)
           {
             //try filling it up
-            if(markpages(search_page, pagestoalloc, bytes))
+            if(markpages(search_page, pages, bytes))
             {
               //mark that we filled up everything up to here
               if(!left_free)
@@ -780,7 +798,7 @@ namespace GPUTools
      * @return pointer to the first page to use, 0 if we were unable to use all the requested pages
      * @pre only a single thread of a warp is allowed to call the function concurrently
      */
-    __host__ __device__ void* allocPageBasedSingle(uint bytes)
+    __host__ __device__ void* allocPageBasedSingle(std::size_t bytes)
     {
       //acquire mutex
       while(SWatomicExch(&_pagebasedMutex,1u) != 0);
@@ -803,7 +821,7 @@ namespace GPUTools
      * @param bytes number of overall bytes to mark pages for
      * @return pointer to the first page to use, 0 if we were unable to use all the requested pages
      */
-    __host__ __device__ void* allocPageBased(uint bytes)
+    __host__ __device__ void* allocPageBased(std::size_t bytes)
     {
       //this is rather slow, but we dont expect that to happen often anyway
 
@@ -820,16 +838,19 @@ namespace GPUTools
      * @param page the first page
      * @param bytes the number of bytes to be freed
      */
-    __host__ __device__ void deallocPageBased(void* mem, uint page, uint bytes)
+    __host__ __device__ void deallocPageBased(void* mem, uint page, std::size_t bytes)
     {
         (void)mem;
-        uint pages = divup(bytes,pagesize);
+        const std::size_t pagestoalloc = divup(bytes, static_cast<std::size_t>(pagesize));
+        if(pagestoalloc > _maxpages || page > _maxpages - pagestoalloc)
+          return;
+        const uint pages = static_cast<uint>(pagestoalloc);
         // Page-based allocations do not use the hierarchy masks. Leave them
         // stale here; the first subsequent chunked use formats the page with
         // PAGE::init() under the PTE count lock before publishing a chunk size.
         for(uint p = page; p < page+pages; ++p)
-          SWatomicCAS((uint*)&_ptes[p].chunksize, bytes, 0u);
-        SWatomicMax((uint*)&_firstFreePageBased, page+pages-1);
+          SWatomicCAS(&_ptes[p].chunksize, static_cast<chunk_size_t>(bytes), chunk_size_t(0));
+        SWatomicMax((uint*)&_firstFreePageBased, static_cast<uint>(page+pages-1));
     }
 
 
@@ -838,13 +859,16 @@ namespace GPUTools
      * @param bytes number of bytes to allocate
      * @return pointer to the allocated memory
      */
-    __host__ __device__ void* alloc_internal_direct(uint bytes)
+    __host__ __device__ void* alloc_internal_direct(std::size_t bytes)
     {
       if(bytes == 0)
         return 0;
       //take care of padding
-      bytes = (bytes + dataAlignment - 1) & ~(dataAlignment-1);
-      void* res = (bytes < pagesize) ? allocChunked(bytes) : allocPageBased(bytes);
+      bytes = (bytes + dataAlignment - 1) &
+          ~(static_cast<std::size_t>(dataAlignment) - 1);
+      void* res = (bytes < pagesize)
+          ? allocChunked(static_cast<uint>(bytes))
+          : allocPageBased(bytes);
       if(res != 0)
         return res;
 
@@ -854,9 +878,10 @@ namespace GPUTools
       // publish a larger active range; if one holds the growth lock, back off
       // and retry instead of treating that as an exhausted growth budget.
       const bool pagebased = bytes >= pagesize;
-      const uint requiredpages = pagebased ? divup(bytes, pagesize) : 1;
-      if(pagebased && requiredpages > _maxpages)
+      const std::size_t required = pagebased ? divup(bytes, static_cast<std::size_t>(pagesize)) : 1;
+      if(pagebased && required > _maxpages)
         return 0;
+      const uint requiredpages = static_cast<uint>(required);
 
       uint spins = 0;
       for(;;)
@@ -864,7 +889,7 @@ namespace GPUTools
         uint before = activePages();
         GrowResult growResult = growArena(requiredpages);
         uint after = activePages();
-        res = pagebased ? allocPageBased(bytes) : allocChunked(bytes);
+        res = pagebased ? allocPageBased(bytes) : allocChunked(static_cast<uint>(bytes));
         if(res != 0)
           return res;
 
@@ -895,7 +920,7 @@ namespace GPUTools
         return;
       //lets see on which page we are on
       uint page = ((char*)mem - (char*)_page)/pagesize;
-      uint chunksize = SWatomicLoad((uint*)&_ptes[page].chunksize);
+      chunk_size_t chunksize = SWatomicLoad(&_ptes[page].chunksize);
 
       //is the pointer the beginning of a chunk?
       uint inpage_offset = ((char*)mem - _page[page].data);
@@ -912,9 +937,9 @@ namespace GPUTools
       }
 
       if(chunksize < pagesize)
-        deallocChunked(mem, page, chunksize);
+        deallocChunked(mem, page, static_cast<uint>(chunksize));
       else
-        deallocPageBased(mem, page, chunksize);
+        deallocPageBased(mem, page, static_cast<std::size_t>(chunksize));
     }
 
     /**
@@ -999,7 +1024,7 @@ namespace GPUTools
         return;
       //lets see on which page we are on
       uint page = ((char*)mem - (char*)_page)/pagesize;
-      uint chunksize = SWatomicLoad((uint*)&_ptes[page].chunksize);
+      chunk_size_t chunksize = SWatomicLoad(&_ptes[page].chunksize);
 
       //is the pointer the beginning of a chunk?
       uint inpage_offset = ((char*)mem - _page[page].data);
@@ -1016,9 +1041,9 @@ namespace GPUTools
       }
 
       if(chunksize < pagesize)
-        deallocChunked(mem, page, chunksize);
+        deallocChunked(mem, page, static_cast<uint>(chunksize));
       else
-        deallocPageBased(mem, page, chunksize);
+        deallocPageBased(mem, page, static_cast<std::size_t>(chunksize));
     }
 
 
@@ -1118,7 +1143,7 @@ namespace GPUTools
      *        page.
      */
     __device__ unsigned countFreeChunksInPage(uint32_t page, uint32_t chunksize){
-      uint32_t filledChunks = SWatomicLoad((uint*)&_ptes[page].count);
+      uint32_t filledChunks = SWatomicLoad(&_ptes[page].count);
       if(chunksize <= HierarchyThreshold)
       {
         uint32_t segmentsize = chunksize*32 + sizeof(uint32_t); //each segment can hold 32 2nd-level chunks
@@ -1174,23 +1199,23 @@ namespace GPUTools
           uint32_t region = currentpage/regionsize;
           uint32_t regionfilllevel = SWatomicLoad(_regions + region);
 
-          uint32_t chunksize = SWatomicLoad((uint*)&_ptes[currentpage].chunksize);
+          chunk_size_t chunksize = SWatomicLoad(&_ptes[currentpage].chunksize);
           if(chunksize >= slotSize && chunksize <= maxchunksize){ //how many chunks left? (each chunk is big enough)
-            slotcount += countFreeChunksInPage(currentpage, chunksize);
+            slotcount += countFreeChunksInPage(currentpage, static_cast<uint32_t>(chunksize));
           }else if(chunksize == 0){
-            chunksize  = max((uint32_t)slotSize, static_cast<uint32_t>(minChunkSize1)); //ensure minimum chunk size
-            slotcount += countFreeChunksInPage(currentpage, chunksize); //how many chunks fit in one page?
+            const uint32_t new_chunksize = max((uint32_t)slotSize, static_cast<uint32_t>(minChunkSize1)); //ensure minimum chunk size
+            slotcount += countFreeChunksInPage(currentpage, new_chunksize); //how many chunks fit in one page?
           }else{
             continue; //the chunks on this page are too small for the request :(
           }
         }
       }else{ // 1 slot needs multiple pages
         if(gid > 0) return 0; //do this serially
-        uint32_t pagestoalloc = divup((uint32_t)slotSize, pagesize);
-        uint32_t freecount = 0;
+        const std::size_t pagestoalloc = divup(slotSize, static_cast<std::size_t>(pagesize));
+        std::size_t freecount = 0;
         for(uint32_t currentpage = active; currentpage > 0;){ //this already includes all superblocks
           --currentpage;
-          if(SWatomicLoad((uint*)&_ptes[currentpage].chunksize) == 0){
+          if(SWatomicLoad(&_ptes[currentpage].chunksize) == 0){
             if(++freecount == pagestoalloc){
               freecount = 0;
               ++slotcount;
@@ -1214,11 +1239,12 @@ namespace GPUTools
       size_t bytecount = 0;
       uint active = activePages();
       for(uint32_t currentpage = gid; currentpage < active; currentpage += stride){
-        uint32_t chunksize = SWatomicLoad((uint*)&_ptes[currentpage].chunksize);
+        chunk_size_t chunksize = SWatomicLoad(&_ptes[currentpage].chunksize);
         if(chunksize == 0){
           bytecount += pagesize;
         }else if(chunksize < pagesize){
-          bytecount += (size_t)countFreeChunksInPage(currentpage, chunksize) * chunksize;
+          bytecount += static_cast<size_t>(countFreeChunksInPage(
+              currentpage, static_cast<uint32_t>(chunksize))) * chunksize;
         }
       }
       return bytecount;
@@ -1266,6 +1292,10 @@ namespace GPUTools
       throw CUDA::error("ManagedHeap: memsize is too small; it does not yield "
                         "a region with at least accessblocks pages");
 
+    int device = 0;
+    CUDA_CHECKED_CALL(cudaGetDevice(&device));
+    _device = device;
+
     void* pool;
     CUDA_CHECKED_CALL(cudaMallocManaged(&pool, maxmemsize));
     initHeapKernel<<<1,256>>>(this, pool, memsize, maxmemsize);
@@ -1287,18 +1317,16 @@ namespace GPUTools
   template<uint pagesize, uint accessblocks, uint regionsize, uint wastefactor, bool use_coalescing, bool resetfreedpages, class Config>
   __host__ __device__ void* ManagedHeap<pagesize,accessblocks,regionsize,wastefactor,use_coalescing,resetfreedpages,Config>::alloc(std::size_t bytes)
   {
-    // A single allocation size is stored in the 32-bit PTE.chunksize field, so
-    // one request is limited to UINT32_MAX bytes even though the total pool can
-    // be much larger. Reject explicitly instead of truncating the size.
-    if(bytes > static_cast<std::size_t>(UINT32_MAX))
+    // Without large-allocation mode the PTE stores a 32-bit chunk size, so one
+    // request is limited to UINT32_MAX bytes. Large-allocation mode widens the
+    // PTE and allows the page-based paths to handle larger requests.
+    if(!Config::large_allocations && bytes > static_cast<std::size_t>(UINT32_MAX))
       return nullptr;
-    const uint bytes32 = static_cast<uint>(bytes);
 #if __CUDA_ARCH__
-    if(use_coalescing)
-      return alloc_internal_coalesced(bytes32);
-    else
+    if(use_coalescing && bytes <= static_cast<std::size_t>(UINT32_MAX))
+      return alloc_internal_coalesced(static_cast<uint>(bytes));
 #endif
-      return alloc_internal_direct(bytes32);
+    return alloc_internal_direct(bytes);
   }
 
   template<uint pagesize, uint accessblocks, uint regionsize, uint wastefactor,  bool use_coalescing, bool resetfreedpages, class Config>
