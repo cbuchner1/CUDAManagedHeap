@@ -129,6 +129,9 @@ function(cu_managed_configure target)
         "${_cmh_config_dir}/cu_managed/heap_config.hpp"
         @ONLY)
     target_include_directories(${target} BEFORE PRIVATE "${_cmh_config_dir}")
+    set_target_properties(${target} PROPERTIES
+        CU_MANAGED_CONFIG_ID "${CMH_CONFIG_ID}"
+        CU_MANAGED_CONFIG_DIR "${_cmh_config_dir}")
 
     # Only final link products define the common anchor symbol. Static and
     # object libraries carry the configuration-specific reference instead, so
@@ -169,7 +172,81 @@ endfunction()
 
 function(cu_managed_enable_host_api target)
     cu_managed_check_target(cu_managed_enable_host_api ${target})
-    target_link_libraries(${target} PRIVATE cu_managed::host)
+
+    get_target_property(_cmh_host_enabled ${target} CU_MANAGED_HOST_API_ENABLED)
+    if(_cmh_host_enabled)
+        return()
+    endif()
+    set_target_properties(${target} PROPERTIES CU_MANAGED_HOST_API_ENABLED TRUE)
+
+    get_target_property(_cmh_config_id ${target} CU_MANAGED_CONFIG_ID)
+    if(NOT _cmh_config_id)
+        # No generated configuration: use the installed default host library.
+        target_link_libraries(${target} PRIVATE cu_managed::host)
+        return()
+    endif()
+    get_target_property(_cmh_config_dir ${target} CU_MANAGED_CONFIG_DIR)
+
+    if(NOT CMAKE_CUDA_COMPILER)
+        message(FATAL_ERROR
+            "cu_managed_enable_host_api: CUDA language must be enabled to "
+            "compile the host API implementation for '${target}'")
+    endif()
+
+    if(NOT DEFINED CU_MANAGED_HOST_SOURCE)
+        set(_cmh_host_source
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../src/host_api.cu")
+        if(NOT EXISTS "${_cmh_host_source}")
+            set(_cmh_host_source
+                "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/host_api.cu")
+        endif()
+        set(CU_MANAGED_HOST_SOURCE "${_cmh_host_source}")
+    endif()
+
+    get_target_property(_cmh_sources ${target} SOURCES)
+    set(_cmh_target_has_cuda FALSE)
+    foreach(_cmh_source IN LISTS _cmh_sources)
+        if(_cmh_source MATCHES "\.(cu|cuh)$")
+            set(_cmh_target_has_cuda TRUE)
+            break()
+        endif()
+    endforeach()
+
+    target_link_libraries(${target} PRIVATE
+        cu_managed::heap
+        CUDA::cudart)
+
+    if(_cmh_target_has_cuda)
+        # Compile the host API in the target's own CUDA compilation, so it
+        # inherits the target's generated heap_config.
+        target_sources(${target} PRIVATE "${CU_MANAGED_HOST_SOURCE}")
+        set_target_properties(${target} PROPERTIES
+            CUDA_SEPARABLE_COMPILATION ON)
+        return()
+    endif()
+
+    # CXX-only target: compile a CUDA object library with this target's config
+    # and link its objects into the target.
+    set(_cmh_host_object "${target}_cu_managed_host_api")
+    if(NOT TARGET ${_cmh_host_object})
+        add_library(${_cmh_host_object} OBJECT "${CU_MANAGED_HOST_SOURCE}")
+        target_include_directories(${_cmh_host_object} BEFORE PRIVATE
+            "${_cmh_config_dir}")
+        target_link_libraries(${_cmh_host_object} PUBLIC
+            cu_managed::heap
+            CUDA::cudart)
+        set_target_properties(${_cmh_host_object} PROPERTIES
+            CUDA_SEPARABLE_COMPILATION ON)
+        get_target_property(_cmh_archs ${target} CUDA_ARCHITECTURES)
+        if(_cmh_archs)
+            set_property(TARGET ${_cmh_host_object} PROPERTY
+                CUDA_ARCHITECTURES "${_cmh_archs}")
+        endif()
+    endif()
+    target_link_libraries(${target} PRIVATE ${_cmh_host_object})
+    # The final target must run the device link for the CUDA object library.
+    set_target_properties(${target} PROPERTIES
+        CUDA_SEPARABLE_COMPILATION ON)
 endfunction()
 
 function(cu_managed_enable_managed_objects target)

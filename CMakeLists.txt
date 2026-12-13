@@ -23,7 +23,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CUDA_STANDARD 20)
 set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 
-project(cudamanagedheap VERSION 0.2.0 LANGUAGES CUDA CXX)
+project(cudamanagedheap VERSION 0.3.0 LANGUAGES CUDA CXX)
 
 find_package(CUDAToolkit REQUIRED)
 
@@ -112,6 +112,8 @@ install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(FILES cmake/cu_managedHelpers.cmake
     cmake/cu_managed_heap_config.hpp.in
     DESTINATION ${CMH_PACKAGE_INSTALL_DIR})
+install(FILES src/host_api.cu
+    DESTINATION ${CMH_PACKAGE_INSTALL_DIR}/src)
 install(EXPORT cu_managedTargets
     FILE cu_managedTargets.cmake
     NAMESPACE cu_managed::
@@ -136,6 +138,9 @@ export(EXPORT cu_managedTargets
     NAMESPACE cu_managed::)
 configure_file(cmake/cu_managedHelpers.cmake
     ${CMAKE_CURRENT_BINARY_DIR}/cu_managedHelpers.cmake COPYONLY)
+file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/src)
+configure_file(src/host_api.cu
+    ${CMAKE_CURRENT_BINARY_DIR}/src/host_api.cu COPYONLY)
 configure_file(cmake/cu_managed_heap_config.hpp.in
     ${CMAKE_CURRENT_BINARY_DIR}/cu_managed_heap_config.hpp.in COPYONLY)
 
@@ -263,13 +268,10 @@ gtest_discover_tests(test_managedheap_large
     PROPERTIES RESOURCE_LOCK gpu RUN_SERIAL TRUE
     DISCOVERY_MODE PRE_TEST)
 
-# Compile the host implementation into the test target so the host API is
-# exercised with the target's own configuration. This is also the model for the
-# future source-added host API variant.
-add_executable(test_host_api tests/test_host_api.cpp src/host_api.cu)
-cu_managed_enable_managed_objects(test_host_api)
-target_link_libraries(test_host_api PRIVATE gtest_main Threads::Threads
-    CUDA::cudart)
+add_executable(test_host_api tests/test_host_api.cpp)
+target_link_libraries(test_host_api PRIVATE gtest_main Threads::Threads)
+cu_managed_configure(test_host_api)
+cu_managed_enable_host_api(test_host_api)
 gtest_discover_tests(test_host_api
     TEST_PREFIX "test_host_api."
     PROPERTIES RESOURCE_LOCK gpu RUN_SERIAL TRUE
