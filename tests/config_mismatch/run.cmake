@@ -25,6 +25,39 @@ if(NOT configure_result EQUAL 0)
 endif()
 
 execute_process(
+  COMMAND "${CMAKE_COMMAND}" --build "${BINARY_DIR}" --target shared_match
+  RESULT_VARIABLE shared_match_build_result
+  OUTPUT_VARIABLE shared_match_output
+  ERROR_VARIABLE shared_match_error)
+if(NOT shared_match_build_result EQUAL 0)
+  message(FATAL_ERROR
+      "shared-library configuration anchor failed to link:\n"
+      "${shared_match_output}\n${shared_match_error}")
+endif()
+
+execute_process(
+  COMMAND "${CMAKE_COMMAND}" --build "${BINARY_DIR}" --target public_match
+  RESULT_VARIABLE public_match_build_result
+  OUTPUT_VARIABLE public_match_output
+  ERROR_VARIABLE public_match_error)
+if(NOT public_match_build_result EQUAL 0)
+  message(FATAL_ERROR
+      "public-header matching configurations failed to link:\n"
+      "${public_match_output}\n${public_match_error}")
+endif()
+
+execute_process(
+  COMMAND "${CMAKE_COMMAND}" --build "${BINARY_DIR}" --target public_mismatch
+  RESULT_VARIABLE public_mismatch_build_result
+  OUTPUT_VARIABLE public_mismatch_output
+  ERROR_VARIABLE public_mismatch_error)
+if(public_mismatch_build_result EQUAL 0)
+  message(FATAL_ERROR
+      "public-header mismatched configurations unexpectedly linked:\n"
+      "${public_mismatch_output}")
+endif()
+
+execute_process(
   COMMAND "${CMAKE_COMMAND}" --build "${BINARY_DIR}" --target canonical_match
   RESULT_VARIABLE match_build_result
   OUTPUT_VARIABLE match_output

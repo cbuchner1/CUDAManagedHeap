@@ -119,6 +119,8 @@ function(cu_managed_configure target)
             "extern \"C\" const char cu_managed_config_anchor = 0;\n")
         add_library(${_cmh_anchor_target} OBJECT
             "${_cmh_anchor_dir}/anchor.cpp")
+        set_target_properties(${_cmh_anchor_target} PROPERTIES
+            POSITION_INDEPENDENT_CODE ON)
     endif()
 
     set(_cmh_config_dir
@@ -128,7 +130,7 @@ function(cu_managed_configure target)
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/cu_managed_heap_config.hpp.in"
         "${_cmh_config_dir}/cu_managed/heap_config.hpp"
         @ONLY)
-    target_include_directories(${target} BEFORE PRIVATE "${_cmh_config_dir}")
+    target_include_directories(${target} BEFORE PUBLIC "${_cmh_config_dir}")
     set_target_properties(${target} PROPERTIES
         CU_MANAGED_CONFIG_ID "${CMH_CONFIG_ID}"
         CU_MANAGED_CONFIG_DIR "${_cmh_config_dir}")

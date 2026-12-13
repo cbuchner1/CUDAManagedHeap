@@ -222,6 +222,18 @@ cu_managed_enable_global_heap(cudamanagedheap_local)
 # Demonstrates the cu_managed_main convenience header (pinned-stack worker).
 add_executable(cudamanagedheap_managed_main examples/managed_main/main.cu)
 cu_managed_enable_managed_objects(cudamanagedheap_managed_main)
+add_test(NAME cu_managed_install_consumer
+    COMMAND ${CMAKE_COMMAND}
+        -DHEAP_BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}
+        -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/tests/install_consumer
+        -DINSTALL_PREFIX=${CMAKE_CURRENT_BINARY_DIR}/install_consumer_prefix
+        -DCONSUMER_BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}/install_consumer_build
+        -DCMAKE_CUDA_COMPILER=${CMAKE_CUDA_COMPILER}
+        -DCMAKE_CUDA_ARCHITECTURES=${CMAKE_CUDA_ARCHITECTURES}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/install_consumer/run.cmake)
+set_tests_properties(cu_managed_install_consumer PROPERTIES
+    RESOURCE_LOCK gpu RUN_SERIAL TRUE)
+
 add_test(NAME cu_managed_config_link_identity
     COMMAND ${CMAKE_COMMAND}
         -DCU_MANAGED_BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}

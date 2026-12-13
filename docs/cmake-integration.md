@@ -74,25 +74,43 @@ Scope limitations:
   is normally reported as an undefined configuration symbol; if both anchor
   objects are pulled into one link, it is reported as a duplicate common
   symbol instead.
-- A shared-library boundary is not fully checked at link time. The runtime
-  signature in `initHeap()` remains the fallback.
+- A shared-library boundary is not fully checked for mismatched
+  configurations at link time. The same-configuration shared-library anchor is
+  tested; crossing a DSO boundary with different configurations still relies on
+  the runtime signature in `initHeap()`.
 - Numeric configuration values are normalized before hashing, so `0x10` and
   `16` produce the same identity. Boolean values are canonicalized to 1/0 as
   well.
-- `cu_managed::host` is a precompiled library built with CUDAManagedHeap's
-  default configuration. `cu_managed_configure(target)` does **not**
-  reconfigure it. This is not limited to `LARGE_ALLOCATIONS`: every generated
-  field changes `heap_config`, `heap_t`, or its behavior. Page size, access
-  blocks, region size, waste factor, minimum chunk size, alignment, coalescing,
-  reset-freed-pages, max-pool-percent, replacement mode, and large-allocation
-  mode must all match the host library. Do not combine the host API with a
-  target using a non-default configuration unless the host library was built
-  with the same configuration.
+- The legacy precompiled `cu_managed::host` target is default-configuration
+  only. `cu_managed_enable_host_api()` no longer uses it: it compiles the host
+  implementation with the target's generated configuration. Do not link
+  `cu_managed::host` directly into a target using a non-default configuration.
 - A program that never calls `initHeap()` cannot be checked by the runtime
   signature.
 
 Targets that only include the installed default header are not part of the
 link-time identity and must still match at runtime.
+
+## Public headers and configuration propagation
+
+`cu_managed_configure(target)` publishes the generated configuration directory
+as a `PUBLIC` include directory. A library whose public headers include
+`<cu_managed/host.hpp>` or `<cu_managed/heap_config.hpp>` therefore propagates
+its generated configuration to downstream targets.
+
+- If the downstream target does not call `cu_managed_configure()`, it uses the
+  library's published configuration.
+- If it does call `cu_managed_configure()`, its own `BEFORE PRIVATE` generated
+  directory wins. A mismatched configuration is then rejected by the
+  configuration-specific link anchor.
+- A public library that exposes managed headers should link
+  `cu_managed::allocator` (or `cu_managed::heap`) publicly so the headers and
+  include paths propagate.
+- The target property `CU_MANAGED_CONFIG_ID` records the canonical identity for
+  CMake-side diagnostics.
+
+The link-time anchor is the required identity check; there is no silent
+fallback to a default configuration for a configured target.
 
 `LARGE_ALLOCATIONS` is off by default. Turning it on widens the PTE chunk-size
 field to 64 bits and enables single allocations above 4 GiB. The extra four
