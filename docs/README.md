@@ -6,7 +6,7 @@
 - [Testing](testing.md) — presets, CTest, resource controls, sanitizer.
 - [CMake integration](cmake-integration.md) — installed targets, helpers,
   package use.
-- [Managed objects](managed-objects.md) — `Object`, `make_managed`, host/device
+- [Managed objects](managed-objects.md) — `Object`, `make`, host/device
   lifetime rules.
 - [Pinned-stack threads](pinned-stack.md) — pinned mapped worker stacks and
   `cu_managed_main`.

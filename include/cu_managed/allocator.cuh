@@ -31,6 +31,7 @@
 
 #pragma once
 
+#include "config.hpp"
 #include "heaputils.cuh"
 
 #include <stdint.h>
@@ -42,41 +43,38 @@
 #include <thread>
 #endif
 
-// Test/integration builds may override the configured minimum chunk size.
-#ifndef CMH_MIN_CHUNK_SIZE
-#define CMH_MIN_CHUNK_SIZE 0x10
-#endif
-
-// Minimum allocation/page alignment. Must be a power of two, and
-// CMH_MIN_CHUNK_SIZE must be a multiple of it.
-#ifndef CMH_DATA_ALIGNMENT
-#define CMH_DATA_ALIGNMENT 0x10
-#endif
-
-namespace cu_managed
-{
-  // nvcc's device array-new stores the element count in an 8-byte cookie
-  // directly in front of the pointer it returns and expects the allocation to
-  // leave room for it. The array forms of new/delete in heap.cuh and object.cuh
-  // reserve this much space in front of the payload. Reserving one data
-  // alignment unit (which is at least the cookie size) keeps the payload
-  // aligned.
-  inline constexpr std::size_t arrayCookieOverhead = CMH_DATA_ALIGNMENT;
-}
-
 namespace GPUTools
 {
-  template<uint pagesize = 16384, uint accessblocks = 8, uint regionsize = 16, uint wastefactor = 2, bool use_coalescing = true, bool resetfreedpages = false>
+  template<uint pagesize = cu_managed::DefaultHeapConfig::pagesize,
+           uint accessblocks = cu_managed::DefaultHeapConfig::accessblocks,
+           uint regionsize = cu_managed::DefaultHeapConfig::regionsize,
+           uint wastefactor = cu_managed::DefaultHeapConfig::wastefactor,
+           bool use_coalescing = cu_managed::DefaultHeapConfig::use_coalescing,
+           bool resetfreedpages = cu_managed::DefaultHeapConfig::resetfreedpages,
+           class Config = cu_managed::DefaultHeapConfig>
   class ManagedHeap
   {
   public:
-    typedef ManagedHeap<pagesize,accessblocks,regionsize,wastefactor,use_coalescing,resetfreedpages> myType;
+    typedef ManagedHeap<pagesize,accessblocks,regionsize,wastefactor,use_coalescing,resetfreedpages,Config> myType;
+
+    // The constructor passes `this` to a device initialization kernel, so the
+    // heap object itself must live in managed memory. Use the factory instead
+    // of constructing a stack or ordinary host-heap object. The caller owns
+    // the returned pointer and must delete it.
+    __host__ static myType* create(size_t memsize = 8*1024U*1024U,
+                                   size_t maxmemsize = 0);
+
     static constexpr uint _pagesize = pagesize;
     static constexpr uint _accessblocks = accessblocks;
     static constexpr uint _regionsize = regionsize;
     static constexpr uint _wastefactor = wastefactor;
     static constexpr bool _use_coalescing = use_coalescing;
     static constexpr bool _resetfreedpages = resetfreedpages;
+
+    // Public accessors for helpers that need the configured alignment or
+    // minimum chunk size without exposing private members.
+    static constexpr uint alignment() { return Config::dataAlignment; }
+    static constexpr uint minimum_chunk_size() { return Config::minChunkSize; }
 
     /**
      * Allocate the ManagedHeap object in CUDA managed memory
@@ -95,13 +93,6 @@ namespace GPUTools
     {
       cudaFree(ptr);
     }
-
-    /**
-     * Host side constructor.
-     * @param memsize number of usable bytes initially activated
-     * @param maxmemsize upper bound of the managed arena; 0 means memsize
-     */
-    __host__ ManagedHeap(size_t memsize = 8*1024U*1024U, size_t maxmemsize = 0);
 
     /**
      * Host side destructor that also cleans up the allocated memory.
@@ -136,7 +127,7 @@ namespace GPUTools
      * alloc allocates the requested number of bytes via the heap
      * @return pointer to the memory region, 0 if it fails
      */
-    __host__ __device__ void* alloc(uint bytes);
+    __host__ __device__ void* alloc(std::size_t bytes);
 
     /**
      * dealloc frees the memory regions previously acllocted
@@ -151,13 +142,20 @@ namespace GPUTools
     __host__ bool grow();
 
   private:
+    /**
+     * Host side constructor. Private: the object must be created in managed
+     * memory, so use create().
+     * @param memsize number of usable bytes initially activated
+     * @param maxmemsize upper bound of the managed arena; 0 means memsize
+     */
+    __host__ ManagedHeap(size_t memsize, size_t maxmemsize);
 
 #if _DEBUG || ANALYSEHEAP
   public:
 #endif
     static constexpr uint minChunkSize0 = pagesize/(32*32);
-    static constexpr uint minChunkSize1 = CMH_MIN_CHUNK_SIZE; // configured minimum; see README.md
-    static constexpr uint dataAlignment = CMH_DATA_ALIGNMENT; // must be a power of two
+    static constexpr uint minChunkSize1 = Config::minChunkSize; // configured minimum
+    static constexpr uint dataAlignment = Config::dataAlignment; // must be a power of two
     static constexpr uint HierarchyThreshold =  (pagesize - 2*sizeof(uint))/33;
 
     // The page usage table has a 32-bit segment bitmask and each segment has a
@@ -574,7 +572,7 @@ namespace GPUTools
       uint active = activePages();
       uint reloff = warpSize*bytes / pagesize;
       uint startpage = (bytes*hashingK + hashingDistMP*smid() + (hashingDistWP+hashingDistWPRel*reloff)*warpid() ) % pagesperblock;
-      uint maxchunksize = std::min(pagesize,std::max(wastefactor*bytes, static_cast<uint>(CMH_MIN_CHUNK_SIZE)));
+      uint maxchunksize = std::min(pagesize,std::max(wastefactor*bytes, static_cast<uint>(minChunkSize1)));
       uint startblock = SWatomicLoad(&_firstfreeblock);
       uint ptetry = startpage + startblock*pagesperblock;
       uint checklevel = regionsize*3/4;
@@ -608,7 +606,7 @@ namespace GPUTools
                   uint oldcount = SWatomicCAS((uint*)&_ptes[ptetry].count, 0u, pagesize);
                   if(oldcount == 0u)
                   {
-                    uint new_chunksize = std::max(bytes, static_cast<uint>(CMH_MIN_CHUNK_SIZE));
+                    uint new_chunksize = std::max(bytes, static_cast<uint>(minChunkSize1));
                     uint check = SWatomicLoad((uint*)&_ptes[ptetry].chunksize);
                     if(check == 0u)
                     {
@@ -1172,7 +1170,7 @@ namespace GPUTools
       uint active = activePages();
       if(slotSize < pagesize){ // multiple slots per page
         for(uint32_t currentpage = gid; currentpage < active; currentpage += stride){
-          uint32_t maxchunksize = std::min(pagesize, std::max(static_cast<uint32_t>(CMH_MIN_CHUNK_SIZE), wastefactor*(uint32_t)slotSize));
+          uint32_t maxchunksize = std::min(pagesize, std::max(static_cast<uint32_t>(minChunkSize1), wastefactor*(uint32_t)slotSize));
           uint32_t region = currentpage/regionsize;
           uint32_t regionfilllevel = SWatomicLoad(_regions + region);
 
@@ -1180,7 +1178,7 @@ namespace GPUTools
           if(chunksize >= slotSize && chunksize <= maxchunksize){ //how many chunks left? (each chunk is big enough)
             slotcount += countFreeChunksInPage(currentpage, chunksize);
           }else if(chunksize == 0){
-            chunksize  = max((uint32_t)slotSize, static_cast<uint32_t>(CMH_MIN_CHUNK_SIZE)); //ensure minimum chunk size
+            chunksize  = max((uint32_t)slotSize, static_cast<uint32_t>(minChunkSize1)); //ensure minimum chunk size
             slotcount += countFreeChunksInPage(currentpage, chunksize); //how many chunks fit in one page?
           }else{
             continue; //the chunks on this page are too small for the request :(
@@ -1230,14 +1228,22 @@ namespace GPUTools
   /**
    * global init heap method
    */
-  template<uint pagesize, uint accessblocks, uint regionsize, uint wastefactor,  bool use_coalescing, bool resetfreedpages>
-  __global__ void initHeapKernel(ManagedHeap<pagesize, accessblocks, regionsize, wastefactor, use_coalescing, resetfreedpages>* heap, void* heapmem, size_t memsize, size_t maxmemsize)
+  template<uint pagesize, uint accessblocks, uint regionsize, uint wastefactor,  bool use_coalescing, bool resetfreedpages, class Config>
+  __global__ void initHeapKernel(ManagedHeap<pagesize, accessblocks, regionsize, wastefactor, use_coalescing, resetfreedpages, Config>* heap, void* heapmem, size_t memsize, size_t maxmemsize)
   {
     heap->init(heapmem, memsize, maxmemsize);
   }
 
-  template<uint pagesize, uint accessblocks, uint regionsize, uint wastefactor,  bool use_coalescing, bool resetfreedpages>
-  __host__ ManagedHeap<pagesize,accessblocks,regionsize,wastefactor,use_coalescing,resetfreedpages>::ManagedHeap(size_t memsize, size_t maxmemsize)
+  template<uint pagesize, uint accessblocks, uint regionsize, uint wastefactor,  bool use_coalescing, bool resetfreedpages, class Config>
+  __host__ ManagedHeap<pagesize,accessblocks,regionsize,wastefactor,use_coalescing,resetfreedpages,Config>*
+  ManagedHeap<pagesize,accessblocks,regionsize,wastefactor,use_coalescing,resetfreedpages,Config>::create(
+      size_t memsize, size_t maxmemsize)
+  {
+    return new ManagedHeap(memsize, maxmemsize);
+  }
+
+  template<uint pagesize, uint accessblocks, uint regionsize, uint wastefactor,  bool use_coalescing, bool resetfreedpages, class Config>
+  __host__ ManagedHeap<pagesize,accessblocks,regionsize,wastefactor,use_coalescing,resetfreedpages,Config>::ManagedHeap(size_t memsize, size_t maxmemsize)
   {
     if(maxmemsize == 0)
       maxmemsize = memsize;
@@ -1266,31 +1272,37 @@ namespace GPUTools
     CUDA_CHECKED_CALL(cudaDeviceSynchronize());
   }
 
-  template<uint pagesize, uint accessblocks, uint regionsize, uint wastefactor,  bool use_coalescing, bool resetfreedpages>
-  __host__ bool ManagedHeap<pagesize,accessblocks,regionsize,wastefactor,use_coalescing,resetfreedpages>::grow()
+  template<uint pagesize, uint accessblocks, uint regionsize, uint wastefactor,  bool use_coalescing, bool resetfreedpages, class Config>
+  __host__ bool ManagedHeap<pagesize,accessblocks,regionsize,wastefactor,use_coalescing,resetfreedpages,Config>::grow()
   {
     return growArena() == GrowResult::Grown;
   }
 
-  template<uint pagesize, uint accessblocks, uint regionsize, uint wastefactor,  bool use_coalescing, bool resetfreedpages>
-  __host__ ManagedHeap<pagesize,accessblocks,regionsize,wastefactor,use_coalescing,resetfreedpages>::~ManagedHeap()
+  template<uint pagesize, uint accessblocks, uint regionsize, uint wastefactor,  bool use_coalescing, bool resetfreedpages, class Config>
+  __host__ ManagedHeap<pagesize,accessblocks,regionsize,wastefactor,use_coalescing,resetfreedpages,Config>::~ManagedHeap()
   {
     cudaFree(_pool);
   }
 
-  template<uint pagesize, uint accessblocks, uint regionsize, uint wastefactor, bool use_coalescing, bool resetfreedpages>
-  __host__ __device__ void* ManagedHeap<pagesize,accessblocks,regionsize,wastefactor,use_coalescing,resetfreedpages>::alloc(uint bytes)
+  template<uint pagesize, uint accessblocks, uint regionsize, uint wastefactor, bool use_coalescing, bool resetfreedpages, class Config>
+  __host__ __device__ void* ManagedHeap<pagesize,accessblocks,regionsize,wastefactor,use_coalescing,resetfreedpages,Config>::alloc(std::size_t bytes)
   {
+    // A single allocation size is stored in the 32-bit PTE.chunksize field, so
+    // one request is limited to UINT32_MAX bytes even though the total pool can
+    // be much larger. Reject explicitly instead of truncating the size.
+    if(bytes > static_cast<std::size_t>(UINT32_MAX))
+      return nullptr;
+    const uint bytes32 = static_cast<uint>(bytes);
 #if __CUDA_ARCH__
     if(use_coalescing)
-      return alloc_internal_coalesced(bytes);
+      return alloc_internal_coalesced(bytes32);
     else
 #endif
-      return alloc_internal_direct(bytes);
+      return alloc_internal_direct(bytes32);
   }
 
-  template<uint pagesize, uint accessblocks, uint regionsize, uint wastefactor,  bool use_coalescing, bool resetfreedpages>
-  __host__ __device__ void ManagedHeap<pagesize,accessblocks,regionsize,wastefactor,use_coalescing,resetfreedpages>::dealloc(void* mem)
+  template<uint pagesize, uint accessblocks, uint regionsize, uint wastefactor,  bool use_coalescing, bool resetfreedpages, class Config>
+  __host__ __device__ void ManagedHeap<pagesize,accessblocks,regionsize,wastefactor,use_coalescing,resetfreedpages,Config>::dealloc(void* mem)
   {
 #if __CUDA_ARCH__
     if(use_coalescing)
@@ -1300,24 +1312,24 @@ namespace GPUTools
       dealloc_internal_direct(mem);
   }
 
-  template<uint pagesize, uint accessblocks, uint regionsize, uint wastefactor,  bool use_coalescing, bool resetfreedpages>
-  __global__ void getAvailableSlotsKernel(ManagedHeap<pagesize, accessblocks, regionsize, wastefactor, use_coalescing, resetfreedpages>* heap, size_t slotSize, unsigned* slots){
+  template<uint pagesize, uint accessblocks, uint regionsize, uint wastefactor,  bool use_coalescing, bool resetfreedpages, class Config>
+  __global__ void getAvailableSlotsKernel(ManagedHeap<pagesize, accessblocks, regionsize, wastefactor, use_coalescing, resetfreedpages, Config>* heap, size_t slotSize, unsigned* slots){
     int gid       = threadIdx.x + blockIdx.x*blockDim.x;
     int nWorker   = gridDim.x * blockDim.x;
     unsigned temp = heap->getAvailableSlotsDeviceFunction(slotSize, gid, nWorker);
     if(temp) SWatomicAdd(slots, temp);
   }
 
-  template<uint pagesize, uint accessblocks, uint regionsize, uint wastefactor, bool use_coalescing, bool resetfreedpages>
-  __global__ void getAvailableBytesKernel(ManagedHeap<pagesize, accessblocks, regionsize, wastefactor, use_coalescing, resetfreedpages>* heap, size_t* bytes){
+  template<uint pagesize, uint accessblocks, uint regionsize, uint wastefactor, bool use_coalescing, bool resetfreedpages, class Config>
+  __global__ void getAvailableBytesKernel(ManagedHeap<pagesize, accessblocks, regionsize, wastefactor, use_coalescing, resetfreedpages, Config>* heap, size_t* bytes){
     int gid     = threadIdx.x + blockIdx.x*blockDim.x;
     int nWorker = gridDim.x * blockDim.x;
     size_t temp = heap->getAvailableBytesDeviceFunction(gid, nWorker);
     if(temp) SWatomicAdd((unsigned long long*)bytes, (unsigned long long)temp);
   }
 
-  template<uint pagesize, uint accessblocks, uint regionsize, uint wastefactor, bool use_coalescing, bool resetfreedpages>
-  __host__ unsigned ManagedHeap<pagesize,accessblocks,regionsize,wastefactor,use_coalescing,resetfreedpages>::getAvailableSlots(size_t const slotSize){
+  template<uint pagesize, uint accessblocks, uint regionsize, uint wastefactor, bool use_coalescing, bool resetfreedpages, class Config>
+  __host__ unsigned ManagedHeap<pagesize,accessblocks,regionsize,wastefactor,use_coalescing,resetfreedpages,Config>::getAvailableSlots(size_t const slotSize){
     unsigned h_slots = 0;
     unsigned* d_slots;
     CUDA_CHECKED_CALL(cudaMalloc((void**) &d_slots, sizeof(unsigned)));
@@ -1332,8 +1344,8 @@ namespace GPUTools
     return h_slots;
   }
 
-  template<uint pagesize, uint accessblocks, uint regionsize, uint wastefactor, bool use_coalescing, bool resetfreedpages>
-  __host__ size_t ManagedHeap<pagesize,accessblocks,regionsize,wastefactor,use_coalescing,resetfreedpages>::getAvailableBytes(){
+  template<uint pagesize, uint accessblocks, uint regionsize, uint wastefactor, bool use_coalescing, bool resetfreedpages, class Config>
+  __host__ size_t ManagedHeap<pagesize,accessblocks,regionsize,wastefactor,use_coalescing,resetfreedpages,Config>::getAvailableBytes(){
     size_t h_bytes = 0;
     size_t* d_bytes;
     CUDA_CHECKED_CALL(cudaMalloc((void**) &d_bytes, sizeof(size_t)));
@@ -1351,17 +1363,28 @@ namespace GPUTools
 }
 
 /**
- * Preferred public alias for the managed heap implementation.
+ * Heap aliases.
+ *
+ * Allocator<...> keeps the historical value-parameter interface. Prefer
+ * AllocatorFor<Config> for new code: a project derives a configuration struct
+ * from DefaultHeapConfig and overrides only the values it needs.
  */
 namespace cu_managed
 {
-  template<uint pagesize = 16384,
-           uint accessblocks = 8,
-           uint regionsize = 16,
-           uint wastefactor = 2,
-           bool use_coalescing = true,
-           bool resetfreedpages = false>
+  template<uint pagesize = DefaultHeapConfig::pagesize,
+           uint accessblocks = DefaultHeapConfig::accessblocks,
+           uint regionsize = DefaultHeapConfig::regionsize,
+           uint wastefactor = DefaultHeapConfig::wastefactor,
+           bool use_coalescing = DefaultHeapConfig::use_coalescing,
+           bool resetfreedpages = DefaultHeapConfig::resetfreedpages,
+           class Config = DefaultHeapConfig>
   using Allocator = GPUTools::ManagedHeap<
       pagesize, accessblocks, regionsize, wastefactor,
-      use_coalescing, resetfreedpages>;
+      use_coalescing, resetfreedpages, Config>;
+
+  template<class Config>
+  using AllocatorFor = GPUTools::ManagedHeap<
+      Config::pagesize, Config::accessblocks, Config::regionsize,
+      Config::wastefactor, Config::use_coalescing,
+      Config::resetfreedpages, Config>;
 }

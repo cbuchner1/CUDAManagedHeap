@@ -66,10 +66,8 @@ namespace CUDA
 
   inline void checkError(cudaError error, const char* file, int line)
   {
-#ifdef _DEBUG
     if (error != cudaSuccess)
       throw CUDA::error(error, file, line);
-#endif
   }
 
   inline void checkError(const char* file, int line)
@@ -79,11 +77,7 @@ namespace CUDA
 
   inline void checkError()
   {
-#ifdef _DEBUG
-    cudaError error = cudaGetLastError();
-    if (error != cudaSuccess)
-      throw CUDA::error(error);
-#endif
+    checkError(cudaGetLastError(), nullptr, 0);
   }
 
 #define CUDA_CHECKED_CALL(call) CUDA::checkError(call, __FILE__, __LINE__)

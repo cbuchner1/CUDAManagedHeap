@@ -5,8 +5,9 @@
 // Replacement is enabled by default. Define CMH_DO_NOT_REPLACE_HEAP=1 before
 // the first inclusion of this header to include it without replacing device
 // new/delete. If only the allocator is needed, include allocator.cuh instead.
-// Configuration macros (CMH_MIN_CHUNK_SIZE and CMH_NEWDELETE_HEAPARGS) must
-// also be consistent across all translation units.
+// The heap configuration is the single cu_managed::heap_config type selected
+// by cu_managed_configure(); it must be consistent across all translation
+// units.
 #ifndef CMH_DO_NOT_REPLACE_HEAP
 #define CMH_DO_NOT_REPLACE_HEAP 0
 #endif

@@ -106,7 +106,7 @@ TEST_F(ManagedObjectTest, HostAllocationDeviceDelete)
 
 TEST_F(ManagedObjectTest, MakeManagedHelper)
 {
-  auto object = cu_managed::make_managed<TestObject>(23);
+  auto object = cu_managed::make<TestObject>(23);
   ASSERT_NE(object.get(), nullptr);
   EXPECT_EQ(object->value, 23);
 
@@ -147,6 +147,32 @@ TEST_F(ManagedObjectTest, DeviceArrayAllocationKeepsNeighbourIntact)
   deleteObjectArray<<<1, 1>>>(slots[1]);
   EXPECT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
+  EXPECT_EQ(cudaFree(slots), cudaSuccess);
+}
+
+TEST_F(ManagedObjectTest, HostArrayDeviceDelete)
+{
+  TestObject* objects = new TestObject[4];
+  for(int i = 0; i < 4; ++i)
+    objects[i].value = 50 + i;
+
+  deleteObjectArray<<<1, 1>>>(objects);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+}
+
+TEST_F(ManagedObjectTest, DeviceArrayHostDelete)
+{
+  TestObject** slots = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&slots), sizeof(TestObject*)), cudaSuccess);
+  slots[0] = nullptr;
+
+  createObjectArray<<<1, 1>>>(&slots[0], 4, 60);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+  ASSERT_NE(slots[0], nullptr);
+  for(int i = 0; i < 4; ++i)
+    EXPECT_EQ(slots[0][i].value, 60 + i);
+
+  delete[] slots[0];
   EXPECT_EQ(cudaFree(slots), cudaSuccess);
 }
 

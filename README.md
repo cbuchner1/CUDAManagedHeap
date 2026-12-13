@@ -13,7 +13,7 @@ they can be freely shared with the GPU, crossing host-device boundaries at will.
 objects need to have members decorated with \_\_host\_\_ \_\_device\_\_ and need to provide custom new and delete
 allocators that place the objects themselves on the managed heap.
 
-The alloc() and dealloc() members can also be called by host code. System wide atomics are used
+The allocate() and deallocate() helpers can also be called by host code. System wide atomics are used
 in CUDA code to allow the CPU and GPU access the heap concurrently. The host side uses operations
 from the \<atomic\> header.
 
@@ -65,11 +65,12 @@ installation.
 
 ## Examples
 
-- Basic heap use: [examples/cudamanagedheap.cu](examples/cudamanagedheap.cu)
+- Integration example: explicit `heap_scope` + `run_on_pinned_stack` + `Object`-derived container: [examples/cudamanagedheap_global_main.cu](examples/cudamanagedheap_global_main.cu)
+- Local heap instance (managed heap object, explicit device pointer): [examples/cudamanagedheap_local.cu](examples/cudamanagedheap_local.cu)
 - Multi-translation-unit device `new`/`delete`: [docs/device-new-delete.md](docs/device-new-delete.md)
 - `cu_managed::Object` inheritance: [docs/managed-objects.md](docs/managed-objects.md)
-- `make_managed()` host-side helper: [docs/managed-objects.md](docs/managed-objects.md)
-- Pinned-stack `cu_managed_main`: [docs/pinned-stack.md](docs/pinned-stack.md)
+- `make()` host-side helper: [docs/managed-objects.md](docs/managed-objects.md)
+- Pinned-stack details and restrictions: [docs/pinned-stack.md](docs/pinned-stack.md)
 
 ## Additional Notes
 

@@ -23,7 +23,7 @@ int main()
   {
     // Construct a function-local object in managed memory. The unique_ptr
     // keeps it alive until the kernel has finished.
-    auto vector = cu_managed::make_managed<ManagedVector>();
+    auto vector = cu_managed::make<ManagedVector>();
     vector->x = 1.5f;
     vector->y = 2.5f;
 
@@ -38,6 +38,6 @@ int main()
   }
 
   cu_managed::destroyHeap();
-  std::printf("cudamanagedheap_make_managed: success\n");
+  std::printf("cudamanagedheap_make: success\n");
   return 0;
 }

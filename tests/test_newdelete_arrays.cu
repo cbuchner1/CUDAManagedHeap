@@ -38,9 +38,9 @@ namespace
 
     results[0] = corrupted;
     results[1] = static_cast<int>(reinterpret_cast<std::uintptr_t>(first) %
-                                  CMH_DATA_ALIGNMENT);
+                                  cu_managed::heap_config::dataAlignment);
     results[2] = static_cast<int>(reinterpret_cast<std::uintptr_t>(second) %
-                                  CMH_DATA_ALIGNMENT);
+                                  cu_managed::heap_config::dataAlignment);
 
     *firstOut = first;
     *secondOut = second;
@@ -74,10 +74,23 @@ namespace
 
     results[0] = corrupted;
     results[1] = static_cast<int>(reinterpret_cast<std::uintptr_t>(c) %
-                                  CMH_DATA_ALIGNMENT);
+                                  cu_managed::heap_config::dataAlignment);
 
     delete[] c;
     delete[] d;
+  }
+
+  __global__ void deallocateManagedArray(int* values)
+  {
+    cu_managed::deallocate_array(values);
+  }
+
+  __global__ void allocateManagedArray(int** out)
+  {
+    int* values = cu_managed::allocate_array<int>(8);
+    for(int i = 0; i < 8; ++i)
+      values[i] = i * 3;
+    *out = values;
   }
 
   __global__ void scalarAndArray(int* results)
@@ -127,8 +140,8 @@ TEST_F(NewDeleteArrayTest, NeighbourArraysKeepTheirContents)
   ASSERT_NE(slots[1], nullptr);
 
   EXPECT_EQ(results[0], 0) << "the second array allocation corrupted the first";
-  EXPECT_EQ(results[1], 0) << "array payload must honour CMH_DATA_ALIGNMENT";
-  EXPECT_EQ(results[2], 0) << "array payload must honour CMH_DATA_ALIGNMENT";
+  EXPECT_EQ(results[1], 0) << "array payload must honour heap_config::dataAlignment";
+  EXPECT_EQ(results[2], 0) << "array payload must honour heap_config::dataAlignment";
 
   destroyArrays<<<1, 1>>>(slots[0], slots[1]);
   EXPECT_EQ(cudaDeviceSynchronize(), cudaSuccess);
@@ -147,9 +160,38 @@ TEST_F(NewDeleteArrayTest, DeleteArrayReleasesTheAllocation)
   reuseAfterDelete<<<1, 1>>>(results);
   EXPECT_EQ(cudaDeviceSynchronize(), cudaSuccess);
   EXPECT_EQ(results[0], 0) << "reused arrays interfered with each other";
-  EXPECT_EQ(results[1], 0) << "array payload must honour CMH_DATA_ALIGNMENT";
+  EXPECT_EQ(results[1], 0) << "array payload must honour heap_config::dataAlignment";
 
   EXPECT_EQ(cudaFree(results), cudaSuccess);
+}
+
+TEST_F(NewDeleteArrayTest, ManagedArrayCrossDeletion)
+{
+  // Host allocation, device deallocation.
+  int* host_array = cu_managed::allocate_array<int>(8);
+  for(int i = 0; i < 8; ++i)
+    host_array[i] = i + 1;
+  deallocateManagedArray<<<1, 1>>>(host_array);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+
+  // Device allocation, host deallocation.
+  int** slot = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&slot), sizeof(*slot)), cudaSuccess);
+  *slot = nullptr;
+  allocateManagedArray<<<1, 1>>>(slot);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+  ASSERT_NE(*slot, nullptr);
+  for(int i = 0; i < 8; ++i)
+    EXPECT_EQ((*slot)[i], i * 3);
+  cu_managed::deallocate_array(*slot);
+  EXPECT_EQ(cudaFree(slot), cudaSuccess);
+}
+
+TEST_F(NewDeleteArrayTest, AllocationSizeCap)
+{
+  const std::size_t tooLarge = static_cast<std::size_t>(UINT32_MAX) + 1;
+  EXPECT_EQ(cu_managed::hostHeap->alloc(tooLarge), nullptr);
+  EXPECT_THROW(cu_managed::allocate(tooLarge), std::bad_alloc);
 }
 
 TEST_F(NewDeleteArrayTest, ScalarAndArrayAllocationsCoexist)

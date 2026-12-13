@@ -16,41 +16,17 @@
 #include <unordered_set>
 #include <vector>
 
+#include <cu_managed/config.hpp>
 #include <gtest/gtest.h>
 
-//set the template arguments using HEAPARGS
-// pagesize ... bytes per page
-// accessblocks ... number of superblocks
-// regionsize ... number of pages per metadata region
-// wastefactor ... how much memory can be wasted per alloc (multiplicative factor)
-// use_coalescing ... combine memory requests within each warp
-// resetfreedpages ... allow pages to be reused with a different size
-#ifndef CMH_TEST_PAGESIZE
-#define CMH_TEST_PAGESIZE 16384
-#endif
-#ifndef CMH_TEST_ACCESSBLOCKS
-#define CMH_TEST_ACCESSBLOCKS 8
-#endif
-#ifndef CMH_TEST_REGIONSIZE
-#define CMH_TEST_REGIONSIZE 16
-#endif
-#ifndef CMH_TEST_WASTEFACTOR
-#define CMH_TEST_WASTEFACTOR 2
-#endif
-#ifndef CMH_TEST_USE_COALESCING
-#define CMH_TEST_USE_COALESCING true
-#endif
-#ifndef CMH_TEST_RESET_FREEDPAGES
-#define CMH_TEST_RESET_FREEDPAGES true
-#endif
+#include <cu_managed/heap_config.hpp>
+
 #ifndef CMH_TEST_HEAP_SIZE
 #define CMH_TEST_HEAP_SIZE (8U*1024U*1024U)
 #endif
 
-#define HEAPARGS CMH_TEST_PAGESIZE, CMH_TEST_ACCESSBLOCKS, CMH_TEST_REGIONSIZE, \
-                 CMH_TEST_WASTEFACTOR, CMH_TEST_USE_COALESCING, CMH_TEST_RESET_FREEDPAGES
-#define _DEBUG 1 // makes CUDA_CHECKED_CALL throw
-#include "examples/cudamanagedheap.cuh"
+#define _DEBUG 1 // exposes private fields for invariant checks
+#include "local_heap.cuh"
 
 constexpr size_t HEAP_SIZE = CMH_TEST_HEAP_SIZE;
 
@@ -574,12 +550,16 @@ TEST_F(ManagedHeapTest, InternalInvariantsAfterFree)
 
 TEST_F(ManagedHeapTest, PoolValidation)
 {
-    EXPECT_THROW({ heap_t tiny(1024); }, CUDA::error);
+    EXPECT_THROW({ heap_t::create(1024); }, CUDA::error);
 
-    using TooManyBlocks = GPUTools::ManagedHeap<CMH_TEST_PAGESIZE, 4096,
-        CMH_TEST_REGIONSIZE, CMH_TEST_WASTEFACTOR, CMH_TEST_USE_COALESCING,
-        CMH_TEST_RESET_FREEDPAGES>;
-    EXPECT_THROW({ TooManyBlocks too_many(HEAP_SIZE); }, CUDA::error);
+    using TooManyBlocks = cu_managed::Allocator<
+        cu_managed::heap_config::pagesize, 4096,
+        cu_managed::heap_config::regionsize,
+        cu_managed::heap_config::wastefactor,
+        cu_managed::heap_config::use_coalescing,
+        cu_managed::heap_config::resetfreedpages,
+        cu_managed::heap_config>;
+    EXPECT_THROW({ TooManyBlocks::create(HEAP_SIZE); }, CUDA::error);
 }
 
 __global__ void Malloc_kernel(uint** parray)
@@ -1102,7 +1082,7 @@ TEST_F(ManagedHeapTest, ArenaLazyGrowth)
 {
     const size_t initial = HEAP_SIZE;
     const size_t maximum = 3 * HEAP_SIZE;
-    std::unique_ptr<heap_t> heap(new heap_t(initial, maximum));
+    std::unique_ptr<heap_t> heap(heap_t::create(initial, maximum));
     const uint32_t ps = heap_t::_pagesize;
 
     EXPECT_LT(heap->_numpages, heap->_maxpages);
@@ -1125,7 +1105,7 @@ TEST_F(ManagedHeapTest, ArenaLazyGrowth)
     else
         // Without page reset the small chunk leaves one page formatted; use a
         // fresh arena for the page-fill test so all pages start unformatted.
-        heap.reset(new heap_t(initial, maximum));
+        heap.reset(heap_t::create(initial, maximum));
 
     std::vector<char*> pages;
     std::unordered_set<char*> seen_pages;
@@ -1160,7 +1140,7 @@ TEST_F(ManagedHeapTest, ArenaDeviceGrowth)
 {
     const size_t initial = HEAP_SIZE;
     const size_t maximum = 2 * HEAP_SIZE;
-    std::unique_ptr<heap_t> heap(new heap_t(initial, maximum));
+    std::unique_ptr<heap_t> heap(heap_t::create(initial, maximum));
     const uint32_t ps = heap_t::_pagesize;
     const uint32_t initial_pages = heap->_numpages;
     EXPECT_LT(initial_pages, heap->_maxpages);
@@ -1198,7 +1178,7 @@ TEST_F(ManagedHeapTest, ArenaLargePageAllocationGrowth)
 {
     const size_t initial = HEAP_SIZE;
     const size_t maximum = 16 * HEAP_SIZE;
-    std::unique_ptr<heap_t> heap(new heap_t(initial, maximum));
+    std::unique_ptr<heap_t> heap(heap_t::create(initial, maximum));
     const uint32_t ps = heap_t::_pagesize;
     const uint32_t initial_pages = heap->_numpages;
     const size_t request = 10 * HEAP_SIZE;
@@ -1224,8 +1204,8 @@ TEST_F(ManagedHeapTest, ArenaLargePageAllocationGrowth)
 
 TEST_F(ManagedHeapTest, ArenaValidation)
 {
-    EXPECT_THROW({ heap_t h(HEAP_SIZE, HEAP_SIZE / 2); }, CUDA::error);
-    EXPECT_THROW({ heap_t h(1024, 1024); }, CUDA::error);
+    EXPECT_THROW({ heap_t::create(HEAP_SIZE, HEAP_SIZE / 2); }, CUDA::error);
+    EXPECT_THROW({ heap_t::create(1024, 1024); }, CUDA::error);
 }
 
 int main(int argc, char** argv) {

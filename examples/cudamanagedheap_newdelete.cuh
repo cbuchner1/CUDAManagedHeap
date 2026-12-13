@@ -1,2 +1,2 @@
 #pragma once
-#include "examples/cudamanagedheap_newdelete_config.cuh"
+#include <cu_managed/heap.cuh>

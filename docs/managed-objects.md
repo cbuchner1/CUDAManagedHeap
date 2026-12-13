@@ -21,31 +21,39 @@ delete matrix;
 For a target that compiles device code using `object.cuh`, use:
 
 ```cmake
-cu_managed_object(my_app)
+cu_managed_enable_managed_objects(my_app)
 ```
 
 The helper enables RDC/device linking and the Clang offload tool check. The
 `Object` base does not install global device `new`/`delete`; only derived
 class-specific allocation is redirected. Host and device allocation,
 cross-deletion, scalar `new`/`delete`, and `new[]`/`delete[]` are supported.
-`initHeap()` must run before either host or device construction.
+`initHeap()` or a `heap_scope` must run before either host or device construction.
 
 `Object` has a protected, non-virtual destructor, so objects must be deleted
 through their concrete type; deleting through an `Object*` is intentionally
 rejected. A derived destructor must be accessible (the example declares a
 public one). Allocation alignment follows the configured heap alignment
-(`CMH_DATA_ALIGNMENT`, default 16 bytes).
+(`cu_managed::heap_config::dataAlignment`, 16 bytes by default).
 
-For host-side temporary objects, `make_managed()` constructs the object in the
+For host-side temporary objects, `make<T>()` constructs the object in the
 global managed heap and returns an owning `std::unique_ptr`:
 
 ```cpp
-auto matrix = cu_managed::make_managed<Matrix>(64, 64);
+auto matrix = cu_managed::make<Matrix>(64, 64);
 kernel<<<1, 1>>>(matrix.get());
 cudaDeviceSynchronize();  // matrix must outlive the kernel
 ```
 
-`make_managed()` is host-only and requires `initHeap()`.
+`make()` is host-only and requires an active global heap. It always uses the
+process-wide `cu_managed::hostHeap`. For an explicitly owned local heap, use
+`make_on(heap, args...)`, which returns a `unique_ptr` whose deleter returns the
+object to that heap instance.
+
+Class-specific `operator new`/`delete` apply only to allocation of the object
+itself. A `new OtherType` inside a member function uses `OtherType`'s allocator
+(or the global allocation function); `Object`'s operators do not propagate to
+member allocations.
 
 ## Requirements for host/device classes
 
@@ -56,22 +64,21 @@ cudaDeviceSynchronize();  // matrix must outlive the kernel
 - Make the concrete destructor public. `cu_managed::Object` has a protected,
   non-virtual destructor so deletion through `Object*` is rejected.
 - Device-side allocation requires RDC/device linking. Use
-  `cu_managed_object(my_target)` or configure `CUDA_SEPARABLE_COMPILATION`
-  manually and perform the final device link.
-- All translation units must use the same `CMH_NEWDELETE_HEAPARGS`,
-  `CMH_DATA_ALIGNMENT`, and `CMH_MIN_CHUNK_SIZE` values.
+  `cu_managed_enable_managed_objects(my_target)` or configure
+  `CUDA_SEPARABLE_COMPILATION` manually and perform the final device link.
+- All translation units must see the same generated `cu_managed::heap_config`.
 - Keep the object layout device-compatible. Host-only members such as
   `std::string`, host pointers, host locks, and host-only virtual behavior are
   not usable from device code.
-- Alignments above the configured `CMH_DATA_ALIGNMENT` are not supported by the
-  inherited allocation operators.
+- Alignments above `cu_managed::heap_config::dataAlignment` are not supported by
+  the inherited allocation operators.
 - Call `cu_managed::initHeap()` before constructing objects on either host or
   device.
 - Clang's cross-translation-unit `<<<>>>` launch limitation remains separate
   from the object allocation mechanism; use the existing launch-wrapper
   workaround where needed.
 
-`make_managed()` is host-only and cannot replace device-side `new`.
+`make()` is host-only and cannot replace device-side `new`.
 
 ## Virtual functions and vtables
 
@@ -88,7 +95,7 @@ Consequences:
   on the CPU.
 - CUDA also disallows passing an object of a class with virtual functions by
   value as an argument to a `__global__` function.
-- `make_managed()` constructs on the host, so it cannot be used to create an
+- `make()` constructs on the host, so it cannot be used to create an
   object that is intended to perform virtual calls on the device.
 
 For objects that cross the host/device boundary, prefer non-virtual
@@ -100,26 +107,19 @@ See the CUDA Programming Guide's
 section for the toolchain rules.
 
 A dedicated helper example is
-[`examples/cudamanagedheap_make_managed.cu`](../examples/cudamanagedheap_make_managed.cu):
+[`examples/cudamanagedheap_make.cu`](../examples/cudamanagedheap_make.cu):
 
 ```sh
-cmake --build --preset nvcc --target cudamanagedheap_make_managed
-./build/nvcc/cudamanagedheap_make_managed
+cmake --build --preset nvcc --target cudamanagedheap_make
+./build/nvcc/cudamanagedheap_make
 
-cmake --build --preset clang --target cudamanagedheap_make_managed
-./build/clang/cudamanagedheap_make_managed
+cmake --build --preset clang --target cudamanagedheap_make
+./build/clang/cudamanagedheap_make
 ```
 
 The complete inheritance example is
-[`examples/cudamanagedheap_object.cu`](../examples/cudamanagedheap_object.cu):
-
-```sh
-cmake --build --preset nvcc --target cudamanagedheap_object
-./build/nvcc/cudamanagedheap_object
-
-cmake --build --preset clang --target cudamanagedheap_object
-./build/clang/cudamanagedheap_object
-```
+[`examples/cudamanagedheap_global_main.cu`](../examples/cudamanagedheap_global_main.cu), which derives
+`TestVector` from `Object` and uses it from host and device code.
 
 ---
 

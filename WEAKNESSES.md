@@ -29,7 +29,7 @@ host/device synchronization protocol. The largest risks are:
 The allocator uses a 32-segment/1024-chunk page hierarchy with:
 
 - a 128 KiB page-size cap;
-- `minChunkSize1` as a translation-unit-wide macro (`CMH_MIN_CHUNK_SIZE`);
+- `minChunkSize1` as part of the generated `heap_config` type;
 - page size and minimum chunk size as template/compile-time values;
 - a minimum chunk size that must grow with page size to fit the hierarchy.
 

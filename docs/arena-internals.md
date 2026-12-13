@@ -3,8 +3,19 @@
 The constructor now takes an initial size and an upper arena size:
 
 ```cpp
-cu_managed::Allocator<HEAPARGS> heap(initialBytes, maxArenaBytes);
+auto* heap = cu_managed::AllocatorFor<MyHeapConfig>::create(
+    initialBytes, maxArenaBytes);
+// ...
+delete heap;
 ```
+
+The heap object must live in managed memory: its constructor passes `this` to
+the device initialization kernel, so a plain stack or host-heap object is not
+device-accessible. `ManagedHeap::create()` allocates the object with
+`cudaMallocManaged()` through the class-specific `operator new`; the
+constructor is private so a stack or ordinary host-heap object cannot be
+created by accident. See
+[`examples/cudamanagedheap_local.cu`](../examples/cudamanagedheap_local.cu).
 
 A `maxArenaBytes` of zero means `maxArenaBytes == initialBytes`, preserving the
 old single-size behavior. Page-based allocations grow the active range by at

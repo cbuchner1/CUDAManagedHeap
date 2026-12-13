@@ -3,10 +3,9 @@
 The test suite is built from `tests/test_managedheap.cu`. Each heap configuration
 is a separate executable, so the compile-time page size and minimum chunk size
 remain part of the tested binary rather than being hidden behind a runtime
-parameter. `tests/test_managedheap.cu` uses `HEAPARGS`/`CMH_TEST_*` compile
-definitions and `CMH_MIN_CHUNK_SIZE`; CMake supplies them for every target.
+parameter. `tests/test_managedheap.cu` reads the per-target generated `cu_managed::heap_config`; CMake calls `cu_managed_configure()` for every configuration.
 
-There are 17 configurations and 23 tests per configuration (391 CTest cases), plus five managed-object tests and three alignment tests (399 total):
+There are 17 configurations and 23 tests per configuration (391 CTest cases), plus nine managed-object tests, three alignment tests, five device array new/delete tests, and three global-heap lifecycle tests, and three local-heap tests (414 total):
 
 * page sizes 4, 8, 16, 32, 64, and 128 KiB (with legal minimum chunks)
 * coalescing enabled and disabled
@@ -32,8 +31,8 @@ The tests cover:
   host/device growth, single large page-based allocations that span multiple
   growth quanta, and max-size failure
 * managed objects allocated with class-specific `new`/`delete` on host and
-  device, including host/device cross-deletion, arrays, and `make_managed`
-* 32-byte chunk and page-based allocation alignment via `CMH_DATA_ALIGNMENT`
+  device, including host/device cross-deletion, arrays, and `make`
+* 32-byte chunk and page-based allocation alignment via `heap_config::dataAlignment`
 
 The randomized churn test found a real page-reset race: a failed allocation
 probe could keep the page count above zero while the last chunk was freed, and a

@@ -9,9 +9,7 @@ void launchDeleteArray(int* values);
 
 int main()
 {
-  using namespace cu_managed;
-
-  initHeap();
+  cu_managed::initHeap();
 
   int** managed_int = nullptr;
   int** managed_array = nullptr;
@@ -26,7 +24,7 @@ int main()
   *managed_array = nullptr;
   *managed_sum = 0;
 
-  const size_t before = hostHeap->getAvailableBytes();
+  const size_t before = cu_managed::hostHeap->getAvailableBytes();
 
   launchAllocateInt(managed_int);
   launchAllocateArray(managed_array);
@@ -45,13 +43,13 @@ int main()
     return 1;
   }
 
-  hostHeap->dealloc(*managed_int);
+  cu_managed::hostHeap->dealloc(*managed_int);
   // Array allocations reserve room for nvcc's element-count cookie, so their
   // pointers must be released with device delete[] rather than a raw dealloc.
   launchDeleteArray(*managed_array);
   CUDA_CHECKED_CALL(cudaDeviceSynchronize());
 
-  const size_t after = hostHeap->getAvailableBytes();
+  const size_t after = cu_managed::hostHeap->getAvailableBytes();
   if (after != before)
   {
     std::fprintf(stderr, "heap did not return to its initial state: %zu != %zu\n",
@@ -62,7 +60,7 @@ int main()
   cudaFree(managed_int);
   cudaFree(managed_array);
   cudaFree(managed_sum);
-  destroyHeap();
+  cu_managed::destroyHeap();
   std::printf("cudamanagedheap_newdelete: success\n");
   return 0;
 }

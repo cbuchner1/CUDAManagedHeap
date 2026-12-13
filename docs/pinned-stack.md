@@ -35,7 +35,10 @@ kernel<<<1, 1>>>(&local);
 `pinned_device_pointer()` is required when Unified Virtual Addressing is not
 available. In that case the host and device mappings of the pinned stack can
 have different numeric addresses, so `&local` must not be passed directly to a
-kernel.
+kernel. Note that CUDA Unified Memory itself depends on UVA, so a program that
+successfully initialized the managed heap can pass pinned-stack addresses
+directly; the helper matters for pinned-stack-only code that does not use
+managed memory (for example a pinned-stack-only program without a heap).
 
 Translate the stack-local address inside the pinned worker:
 
@@ -75,6 +78,26 @@ int cu_managed_main(int argc, char** argv)
 The header supplies the real `main()`, calls `cu_managed_main()` on the pinned
 worker, and returns its integer result to the process.
 
+`cu_managed_main` deliberately does **not** own the managed heap. Compose heap
+lifetime and the pinned worker explicitly:
+
+```cpp
+int main(int argc, char** argv)
+{
+    cu_managed::heap_scope heap(8U * 1024U * 1024U, 512U * 1024U * 1024U);
+    return cu_managed::run_on_pinned_stack(cu_managed_main, argc, argv);
+}
+```
+
+This makes the failure mode explicit: `heap_scope` throws if no managed-memory
+device is available instead of continuing with a null heap. A program that only
+needs the pinned stack can omit the scope.
+
+Heap initialization uses `cudaMemcpyToSymbol`, so `main()` must be in a CUDA
+translation unit. The `cu_managed_main` definition itself may live in the same
+translation unit or another linked one; exactly one translation unit must
+define it.
+
 The `cu_managed_main` definition itself may live in the same translation unit or
 another linked one; exactly one translation unit must define it.
 
@@ -110,7 +133,8 @@ int cu_managed_main(int, char**)
 ```
 
 The complete example is
-[`examples/cudamanagedheap_pinned_main.cu`](../examples/cudamanagedheap_pinned_main.cu).
+[`examples/cudamanagedheap_global_main.cu`](../examples/cudamanagedheap_global_main.cu), which uses a
+pinned-stack `TestVector` as kernel input and a pinned-stack output pointer.
 
 ## Restrictions
 
@@ -143,7 +167,7 @@ The complete example is
 - **No deep or recursive GPU stack use.** Zero-copy stack accesses are a poor
   fit for stack-heavy device code.
 
-For ordinary host/device data sharing, use `cu_managed::make_managed()` or an
+For ordinary host/device data sharing, use `cu_managed::make()` or an
 explicit managed frame instead.
 
 ---
