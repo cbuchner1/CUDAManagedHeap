@@ -48,7 +48,9 @@ cudaDeviceSynchronize();  // matrix must outlive the kernel
 `make()` is host-only and requires an active global heap. It always uses the
 process-wide `cu_managed::hostHeap`. For an explicitly owned local heap, use
 `make_on(heap, args...)`, which returns a `unique_ptr` whose deleter returns the
-object to that heap instance.
+object to that heap instance. `make_on()` and the local heap type require a CUDA
+translation unit; plain C++ code should use the global `cu_managed::host` API
+instead.
 
 Class-specific `operator new`/`delete` apply only to allocation of the object
 itself. A `new OtherType` inside a member function uses `OtherType`'s allocator

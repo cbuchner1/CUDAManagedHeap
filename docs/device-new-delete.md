@@ -91,6 +91,10 @@ cu_managed::deallocate_array_on(heap, ptr);
 The heap reference must be device-accessible when used from device code
 (create the heap object with `ManagedHeap::create()`).
 
+Local heaps and `device_heap_scope` are CUDA-translation-unit facilities. The
+allocator headers cannot be compiled by a plain C++ compiler, and the host-only
+`cu_managed::host` API exposes only the global heap.
+
 To make the ordinary device `new`/`delete` operators use a local heap for a
 scope, use:
 
@@ -163,8 +167,9 @@ precompiled-default fallback. The
 This removes the need for project-specific host heap facades.
 
 This is a **plain C++ source API, not a CUDA-free link**: the final target still
-needs the CUDA runtime and a device link. `cu_managed::host` links
-`CUDA::cudart`; CMake performs the device-link step.
+needs the CUDA runtime and a device link. The host implementation is compiled
+into the target and linked with `CUDA::cudart`; CMake performs the device-link
+step.
 
 ## Array allocations and nvcc's element-count cookie
 

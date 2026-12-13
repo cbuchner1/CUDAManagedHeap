@@ -1,8 +1,8 @@
 #pragma once
 
 // Host-only consumer API. This header is valid in plain C++ translation units
-// (g++/clang++ without CUDA); the implementation lives in the compiled
-// cu_managed::host library and talks to the CUDA runtime.
+// (g++/clang++ without CUDA); the implementation is compiled into the target
+// by cu_managed_enable_host_api() and talks to the CUDA runtime.
 //
 // "Host-only" describes the source API, not the link: the final target still
 // requires CUDA::cudart and a device-link step.

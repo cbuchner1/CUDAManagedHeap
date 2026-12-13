@@ -5,7 +5,6 @@ The installable interface targets are:
 ```text
 cu_managed::allocator   # managed heap headers
 cu_managed::heap        # global device new/delete header
-cu_managed::host        # compiled host-only consumer API
 ```
 
 Use it from a parent project:
@@ -81,10 +80,8 @@ Scope limitations:
 - Numeric configuration values are normalized before hashing, so `0x10` and
   `16` produce the same identity. Boolean values are canonicalized to 1/0 as
   well.
-- The legacy precompiled `cu_managed::host` target is default-configuration
-  only. `cu_managed_enable_host_api()` no longer uses it: it compiles the host
-  implementation with the target's generated configuration. Do not link
-  `cu_managed::host` directly into a target using a non-default configuration.
+- The host API has no precompiled target. `cu_managed_enable_host_api()`
+  compiles the implementation with the target's generated configuration.
 - A program that never calls `initHeap()` cannot be checked by the runtime
   signature.
 
@@ -111,6 +108,21 @@ its generated configuration to downstream targets.
 
 The link-time anchor is the required identity check; there is no silent
 fallback to a default configuration for a configured target.
+
+### Scope of the host-only API
+
+`<cu_managed/host.hpp>` and `cu_managed::host` operate on the **global** heap
+only. They do not expose `ManagedHeap<...>` or a local-heap factory.
+
+Creating and using a local heap requires a CUDA translation unit because the
+allocator class and `ManagedHeap::create()` are CUDA code. The supported pattern
+is:
+
+- CUDA translation unit: create the local heap and pass its typed pointer to
+  kernels, or use `<cu_managed/global_heap.cuh>` and the `*_on` helpers.
+- Plain C++ translation unit: use `cu_managed::host` for the global heap.
+- If a plain C++ component must drive a local heap, add a CUDA-side bridge or
+  factory; none is currently provided.
 
 `LARGE_ALLOCATIONS` is off by default. Turning it on widens the PTE chunk-size
 field to 64 bits and enables single allocations above 4 GiB. The extra four
@@ -151,9 +163,9 @@ This provides `<cu_managed/host.hpp>` with `host::initHeap`,
 `host::make`.
 
 The source is plain C++: it can be compiled by g++/clang++ without CUDA
-compilation. The **link still requires CUDA**: `cu_managed::host` is a compiled
-CUDA static library that links `CUDA::cudart`, and CMake performs the device
-link step for the final target. This is not a CUDA-free binary API; it only
+compilation. The **link still requires CUDA**: the host implementation is
+CUDA code linked with `CUDA::cudart`, and CMake performs the device-link step
+for the final target. This is not a CUDA-free binary API; it only
 removes the need for CUDA-specific source code and project-specific heap
 facades.
 

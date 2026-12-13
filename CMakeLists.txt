@@ -23,7 +23,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CUDA_STANDARD 20)
 set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 
-project(cudamanagedheap VERSION 0.3.1 LANGUAGES CUDA CXX)
+project(cudamanagedheap VERSION 0.3.2 LANGUAGES CUDA CXX)
 
 find_package(CUDAToolkit REQUIRED)
 
@@ -87,26 +87,12 @@ target_link_libraries(cu_managed_new_delete INTERFACE
     cu_managed::allocator
 )
 
-# Host-only consumer API. This is a compiled library because plain C++
-# translation units cannot include the CUDA allocator headers.
-add_library(cu_managed_host STATIC src/host_api.cu)
-set_target_properties(cu_managed_host PROPERTIES
-    EXPORT_NAME host
-    CUDA_SEPARABLE_COMPILATION ON
-)
-add_library(cu_managed::host ALIAS cu_managed_host)
-
-target_link_libraries(cu_managed_host PUBLIC
-    cu_managed::heap
-    CUDA::cudart
-)
-
 include(cmake/cu_managedHelpers.cmake)
 
 set(CMH_PACKAGE_INSTALL_DIR
     ${CMAKE_INSTALL_LIBDIR}/cmake/cu_managed)
 
-install(TARGETS cu_managed_allocator cu_managed_new_delete cu_managed_host
+install(TARGETS cu_managed_allocator cu_managed_new_delete
     EXPORT cu_managedTargets)
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(FILES cmake/cu_managedHelpers.cmake

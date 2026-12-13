@@ -15,7 +15,9 @@ device-accessible. `ManagedHeap::create()` allocates the object with
 `cudaMallocManaged()` through the class-specific `operator new`; the
 constructor is private so a stack or ordinary host-heap object cannot be
 created by accident. See
-[`examples/local_heap/main.cu`](../examples/local_heap/main.cu).
+[`examples/local_heap/main.cu`](../examples/local_heap/main.cu). The example is
+a CUDA translation unit: local heaps are created with `ManagedHeap::create()`,
+which plain C++ consumers cannot compile.
 
 A `maxArenaBytes` of zero means `maxArenaBytes == initialBytes`, preserving the
 old single-size behavior. Page-based allocations grow the active range by at
