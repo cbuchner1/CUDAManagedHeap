@@ -22,7 +22,7 @@ namespace cu_managed
 
     bool heapInitialized() noexcept
     {
-      return hostHeap != nullptr;
+      return detail::hostHeap != nullptr;
     }
 
     void initHeap(std::size_t memsize, std::size_t maxmemsize)
@@ -67,24 +67,24 @@ namespace cu_managed
 
     void* allocate_or_malloc(std::size_t bytes)
     {
-      if(hostHeap == nullptr)
+      if(detail::hostHeap == nullptr)
         return std::malloc(bytes);
       if(!detail::onHeapDevice())
         return nullptr;
       if(!heap_config::large_allocations &&
          bytes > static_cast<std::size_t>(UINT32_MAX))
         return nullptr;
-      return hostHeap->alloc(bytes);
+      return detail::hostHeap->alloc(bytes);
     }
 
     void deallocate_or_free(void* ptr) noexcept
     {
       if(ptr == nullptr)
         return;
-      if(hostHeap == nullptr)
+      if(detail::hostHeap == nullptr)
         std::free(ptr);
       else if(detail::onHeapDevice())
-        hostHeap->dealloc(ptr);
+        detail::hostHeap->dealloc(ptr);
     }
   } // namespace host
 } // namespace cu_managed

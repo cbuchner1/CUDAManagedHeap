@@ -978,7 +978,10 @@ namespace GPUTools
 
       if (coalescible && threadcount > 1)
       {
-        myoffset = SWatomicAdd(&warp_sizecounter[warpid], bytes);
+        // warp_sizecounter lives in shared memory. Use the block-scope
+        // atomic; atomicAdd_system() is for global/system-scope memory and is
+        // not a valid shared-memory atomic on all toolchains.
+        myoffset = atomicAdd(&warp_sizecounter[warpid], bytes);
         can_use_coalescing = true;
       }
 

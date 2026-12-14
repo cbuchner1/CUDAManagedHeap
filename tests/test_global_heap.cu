@@ -56,7 +56,7 @@ namespace
 
     void TearDown() override
     {
-      if(cu_managed::hostHeap != nullptr)
+      if(cu_managed::detail::hostHeap != nullptr)
         cu_managed::destroyHeap();
     }
   };
@@ -64,7 +64,7 @@ namespace
 
 TEST_F(GlobalHeapTest, TryAllocateWithoutHeapReturnsNull)
 {
-  if(cu_managed::hostHeap != nullptr)
+  if(cu_managed::detail::hostHeap != nullptr)
     cu_managed::destroyHeap();
   EXPECT_EQ(cu_managed::try_allocate(16), nullptr);
   cu_managed::try_deallocate(nullptr);

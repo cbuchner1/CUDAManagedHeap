@@ -72,9 +72,9 @@ __global__ void createVectorOnGPU(const TestVector<int>* input,
 
 int example_main(int, char**)
 {
-  // main.cuh initialized the heap before calling us. A null hostHeap means
+  // main.cuh initialized the heap before calling us. A null cu_managed::detail::hostHeap means
   // there is no usable CUDA device with managed memory/UVA.
-  if(cu_managed::hostHeap == nullptr)
+  if(cu_managed::detail::hostHeap == nullptr)
   {
     std::printf("This example requires a CUDA device with managed memory/UVA.\n");
     return 0;

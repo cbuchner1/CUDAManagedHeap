@@ -24,6 +24,26 @@ Known structural, concurrency, performance, and API weaknesses—together with
 hardening guidance—are documented in [WEAKNESSES.md](WEAKNESSES.md).
 
 
+## Heap size and metadata overhead
+
+The default initial heap is 8 MiB, but that is a startup size, not the heap's
+final capacity. With an 8 MiB arena, unused space at the end of the last
+`regionsize`-page region can dominate the apparent overhead:
+
+| Page size | Metadata overhead | Unused region tail | Total overhead at 8 MiB |
+|----------:|------------------:|-------------------:|------------------------:|
+| 4 KiB     | 0.39%             | 0.39%              | 0.78%                   |
+| 16 KiB    | 0.10%             | 3.02%              | 3.12%                   |
+| 64 KiB    | 0.02%             | 12.48%             | 12.50%                  |
+| 128 KiB   | 0.01%             | 25.00%             | 25.00%                  |
+
+The 3% figure for 16 KiB pages at 8 MiB is therefore mostly **rounding down to
+whole 16-page regions**, not per-page metadata. For a full-region arena the
+large-mode metadata overhead is about 0.40% at 4 KiB pages and falls to 0.012%
+at 128 KiB pages. See
+[Heap configuration](docs/heap-configuration.md#metadata-and-region-overhead)
+for the formula and full table.
+
 ## Possible use cases
 
 * For passing data containers between CPU and GPU in a producer / consumer pattern.

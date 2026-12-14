@@ -23,7 +23,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CUDA_STANDARD 20)
 set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 
-project(cudamanagedheap VERSION 0.3.2 LANGUAGES CUDA CXX)
+project(cudamanagedheap VERSION 0.3.4 LANGUAGES CUDA CXX)
 
 find_package(CUDAToolkit REQUIRED)
 
@@ -186,6 +186,8 @@ add_managedheap_test(test_managedheap_ab16     16384 0x10 16 32 2 true true)
 add_executable(cudamanagedheap_integration examples/integration/main.cu)
 # Explicit global heap ownership, pinned stack, Object, and device new/delete.
 cu_managed_enable_global_heap(cudamanagedheap_integration)
+cu_managed_configure(cudamanagedheap_integration)
+cu_managed_enable_host_api(cudamanagedheap_integration)
 
 # Multi-TU example: device new/delete are redirected to one global managed
 # heap. RDC/device linking is mandatory. Kernels are launched through host
@@ -200,10 +202,14 @@ cu_managed_enable_global_heap(cudamanagedheap_newdelete)
 
 add_executable(cudamanagedheap_make examples/make/main.cu)
 cu_managed_enable_managed_objects(cudamanagedheap_make)
+cu_managed_configure(cudamanagedheap_make)
+cu_managed_enable_host_api(cudamanagedheap_make)
 
 # Explicit local heap instance, including device new/delete redirection.
 add_executable(cudamanagedheap_local examples/local_heap/main.cu)
 cu_managed_enable_global_heap(cudamanagedheap_local)
+cu_managed_configure(cudamanagedheap_local)
+cu_managed_enable_host_api(cudamanagedheap_local)
 
 # Demonstrates the cu_managed_main convenience header (pinned-stack worker).
 add_executable(cudamanagedheap_managed_main examples/managed_main/main.cu)
@@ -235,6 +241,8 @@ set_tests_properties(cudamanagedheap_managed_main PROPERTIES
 add_executable(test_cudamanagedheap_object tests/test_object.cu)
 target_link_libraries(test_cudamanagedheap_object PRIVATE gtest_main Threads::Threads)
 cu_managed_enable_managed_objects(test_cudamanagedheap_object)
+cu_managed_configure(test_cudamanagedheap_object)
+cu_managed_enable_host_api(test_cudamanagedheap_object)
 gtest_discover_tests(test_cudamanagedheap_object
     TEST_PREFIX "test_cudamanagedheap_object."
     PROPERTIES RESOURCE_LOCK gpu RUN_SERIAL TRUE
@@ -245,6 +253,8 @@ gtest_discover_tests(test_cudamanagedheap_object
 add_executable(test_local_heap tests/test_local_heap.cu)
 target_link_libraries(test_local_heap PRIVATE gtest_main Threads::Threads)
 cu_managed_enable_global_heap(test_local_heap)
+cu_managed_configure(test_local_heap)
+cu_managed_enable_host_api(test_local_heap)
 gtest_discover_tests(test_local_heap
     TEST_PREFIX "test_local_heap."
     PROPERTIES RESOURCE_LOCK gpu RUN_SERIAL TRUE

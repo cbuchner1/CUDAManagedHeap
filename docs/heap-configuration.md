@@ -31,6 +31,48 @@ delete heap;
 The constructor is private to prevent a stack or ordinary host-heap object,
 which would pass a non-device-accessible `this` to the initialization kernel.
 
+## Metadata and region overhead
+
+Large-allocation mode stores a 16-byte PTE (8-byte chunk size plus two 32-bit
+fields). The default mode uses 12 bytes. Each region additionally has one
+32-bit region counter, so:
+
+```text
+bytes per region = regionsize * (pagesize + PTE) + 4
+metadata per page = PTE + 4/regionsize
+```
+
+The denominator below is the **total reserved arena**, including unused region
+tail. For a full-region arena with the default `regionsize = 16`:
+
+| Page size | Large-mode metadata | PTE share | Region counter |
+|----------:|--------------------:|----------:|---------------:|
+| 4 KiB     | 0.395%              | 0.389%    | 0.006%         |
+| 8 KiB     | 0.198%              | 0.195%    | 0.003%         |
+| 16 KiB    | 0.099%              | 0.098%    | 0.002%         |
+| 32 KiB    | 0.050%              | 0.049%    | 0.001%         |
+| 64 KiB    | 0.025%              | 0.024%    | 0.0004%        |
+| 128 KiB   | 0.012%              | 0.012%    | 0.0002%        |
+
+Large mode adds only 4 bytes per page compared with the 12-byte PTE, i.e. about
+0.097 percentage points at 4 KiB and 0.003 at 128 KiB.
+
+With the default initial arena of 8 MiB, the tail dominates for large pages:
+
+| Page size | Usable data | Total overhead |
+|----------:|------------:|---------------:|
+| 4 KiB     | 99.22%      | 0.78%          |
+| 8 KiB     | 98.44%      | 1.56%          |
+| 16 KiB    | 96.88%      | 3.12%          |
+| 32 KiB    | 93.75%      | 6.25%          |
+| 64 KiB    | 87.50%      | 12.50%         |
+| 128 KiB   | 75.00%      | 25.00%         |
+
+The 16 KiB / 8 MiB case is about 0.10% metadata and 3.02% unused tail. Increase
+the initial arena, or align it to `regionsize * (pagesize + PTE) + 4`, to make
+the tail negligible. The maximum arena can still be the full free device
+memory; the initial size controls how much is activated at construction.
+
 The page metadata follows the paper's two-level hierarchy: a page has a 32-bit
 segment bitmask, and each segment has a 32-bit chunk bitmask. Consequently a page
 supports at most **32 segments** and **1024 chunks**, and the page size is tied to

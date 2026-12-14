@@ -36,13 +36,24 @@ namespace cu_managed
   // nvcc's device array-new stores the element count in an 8-byte cookie in
   // front of the pointer. The array forms of new/delete reserve one alignment
   // unit so the cookie cannot overwrite the preceding heap chunk.
+#if defined(__clang__)
+  // Clang follows the Itanium ABI: the array cookie is included in the
+  // requested allocation size, so no extra slot is needed.
+  inline constexpr std::size_t arrayCookieOverhead = 0;
+#else
   inline constexpr std::size_t arrayCookieOverhead = heap_config::dataAlignment;
+#endif
 
   // One host and one device pointer for the whole device-linked program.
-  inline heap_t* hostHeap = nullptr;
-  inline __device__ heap_t* deviceHeap = nullptr;
+  namespace detail
+  {
+    // Internal heap pointers. Use host::heapInitialized(), the allocation
+    // helpers and the lifecycle functions instead of touching these.
+    inline heap_t* hostHeap = nullptr;
+    inline __device__ heap_t* deviceHeap = nullptr;
+  }
 
-  // Device that owns hostHeap. -1 when no global heap is active.
+  // Device that owns detail::hostHeap. -1 when no global heap is active.
   inline int heapDevice = -1;
 
   // Sizes of the last initialized pool, used by reinitHeap().
@@ -130,7 +141,7 @@ namespace cu_managed
 
     inline void initHeapLocked(std::size_t memsize, std::size_t maxmemsize)
     {
-      if(hostHeap != nullptr)
+      if(detail::hostHeap != nullptr)
         throw std::logic_error(
             "cu_managed: global heap is already initialized");
 
@@ -153,25 +164,25 @@ namespace cu_managed
 
         try
         {
-          hostHeap = createHeap(memsize, maxmemsize);
+          detail::hostHeap = createHeap(memsize, maxmemsize);
         }
         catch(const CUDA::error&)
         {
           if(maxmemsize == memsize)
             throw;
           maxmemsize = memsize;
-          hostHeap = createHeap(memsize, maxmemsize);
+          detail::hostHeap = createHeap(memsize, maxmemsize);
         }
 
         try
         {
           CUDA_CHECKED_CALL(cudaMemcpyToSymbol(
-              deviceHeap, &hostHeap, sizeof(heap_t*), 0, cudaMemcpyHostToDevice));
+              detail::deviceHeap, &detail::hostHeap, sizeof(heap_t*), 0, cudaMemcpyHostToDevice));
         }
         catch(...)
         {
-          delete hostHeap;
-          hostHeap = nullptr;
+          delete detail::hostHeap;
+          detail::hostHeap = nullptr;
           throw;
         }
 
@@ -188,18 +199,18 @@ namespace cu_managed
 
     inline void destroyHeapLocked()
     {
-      if(hostHeap == nullptr)
+      if(detail::hostHeap == nullptr)
         return;
       if(!onHeapDevice())
         throw std::logic_error(
             "cu_managed: the global heap belongs to a different CUDA device");
 
       CUDA_CHECKED_CALL(cudaDeviceSynchronize());
-      delete hostHeap;
-      hostHeap = nullptr;
+      delete detail::hostHeap;
+      detail::hostHeap = nullptr;
       heapDevice = -1;
       CUDA_CHECKED_CALL(cudaMemcpyToSymbol(
-          deviceHeap, &hostHeap, sizeof(heap_t*), 0, cudaMemcpyHostToDevice));
+          detail::deviceHeap, &detail::hostHeap, sizeof(heap_t*), 0, cudaMemcpyHostToDevice));
     }
   } // namespace detail
 
@@ -304,14 +315,14 @@ namespace cu_managed
   {
     heap_t* heap = nullptr;
     CUDA_CHECKED_CALL(cudaMemcpyFromSymbol(
-        &heap, deviceHeap, sizeof(heap), 0, cudaMemcpyDeviceToHost));
+        &heap, detail::deviceHeap, sizeof(heap), 0, cudaMemcpyDeviceToHost));
     return heap;
   }
 
   __host__ inline void writeDeviceHeap(heap_t* heap)
   {
     CUDA_CHECKED_CALL(cudaMemcpyToSymbol(
-        deviceHeap, &heap, sizeof(heap), 0, cudaMemcpyHostToDevice));
+        detail::deviceHeap, &heap, sizeof(heap), 0, cudaMemcpyHostToDevice));
   }
 
   // Temporarily redirects the device new/delete replacements to a local heap.
@@ -321,7 +332,7 @@ namespace cu_managed
   // state, not a per-thread setting, so do not use concurrent scopes.
   //
   // If restoring the previous heap fails, the destructor logs the error and
-  // calls std::terminate(): continuing with a deviceHeap pointer that may point
+  // calls std::terminate(): continuing with a detail::deviceHeap pointer that may point
   // at a destroyed local heap would be worse than terminating.
   class device_heap_scope
   {
@@ -384,9 +395,9 @@ namespace cu_managed
        count > static_cast<std::size_t>(UINT32_MAX))
       __trap();
     const std::size_t bytes = count == 0 ? 1 : count;
-    if(deviceHeap == nullptr)
+    if(detail::deviceHeap == nullptr)
       __trap();
-    void* ptr = deviceHeap->alloc(bytes);
+    void* ptr = detail::deviceHeap->alloc(bytes);
     if(ptr == nullptr)
       __trap();
     return ptr;
@@ -394,8 +405,8 @@ namespace cu_managed
 
   __device__ inline void freeDevice(void* ptr)
   {
-    if(ptr != nullptr && deviceHeap != nullptr)
-      deviceHeap->dealloc(ptr);
+    if(ptr != nullptr && detail::deviceHeap != nullptr)
+      detail::deviceHeap->dealloc(ptr);
   }
 
   // Canonical allocation vocabulary. allocate() throws bad_alloc on the host
@@ -409,12 +420,12 @@ namespace cu_managed
     if(!heap_config::large_allocations &&
        bytes > static_cast<std::size_t>(UINT32_MAX))
       throw std::bad_alloc();
-    if(hostHeap == nullptr)
+    if(detail::hostHeap == nullptr)
       throw std::bad_alloc();
     if(!detail::onHeapDevice())
       throw std::logic_error(
           "cu_managed: the global heap belongs to a different CUDA device");
-    void* ptr = hostHeap->alloc(bytes);
+    void* ptr = detail::hostHeap->alloc(bytes);
     if(ptr == nullptr)
       throw std::bad_alloc();
     return ptr;
@@ -426,12 +437,12 @@ namespace cu_managed
 #if defined(__CUDA_ARCH__)
     freeDevice(ptr);
 #else
-    if(ptr != nullptr && hostHeap != nullptr)
+    if(ptr != nullptr && detail::hostHeap != nullptr)
     {
       if(!detail::onHeapDevice())
         throw std::logic_error(
             "cu_managed: the global heap belongs to a different CUDA device");
-      hostHeap->dealloc(ptr);
+      detail::hostHeap->dealloc(ptr);
     }
 #endif
   }
@@ -448,15 +459,15 @@ namespace cu_managed
       return nullptr;
 
 #if defined(__CUDA_ARCH__)
-    if(deviceHeap == nullptr)
+    if(detail::deviceHeap == nullptr)
       return nullptr;
-    return deviceHeap->alloc(bytes);
+    return detail::deviceHeap->alloc(bytes);
 #else
-    if(hostHeap == nullptr || !detail::onHeapDevice())
+    if(detail::hostHeap == nullptr || !detail::onHeapDevice())
       return nullptr;
     try
     {
-      return hostHeap->alloc(bytes);
+      return detail::hostHeap->alloc(bytes);
     }
     catch(...)
     {
@@ -470,16 +481,16 @@ namespace cu_managed
     if(ptr == nullptr)
       return;
 #if defined(__CUDA_ARCH__)
-    if(deviceHeap != nullptr)
-      deviceHeap->dealloc(ptr);
+    if(detail::deviceHeap != nullptr)
+      detail::deviceHeap->dealloc(ptr);
 #else
-    if(hostHeap != nullptr)
+    if(detail::hostHeap != nullptr)
     {
       if(!detail::onHeapDevice())
         return;
       try
       {
-        hostHeap->dealloc(ptr);
+        detail::hostHeap->dealloc(ptr);
       }
       catch(...)
       {

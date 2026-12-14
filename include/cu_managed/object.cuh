@@ -1,9 +1,23 @@
 #pragma once
 
+#include <cu_managed/host.hpp>
+#include <cu_managed/heap_config.hpp>
+#ifdef __CUDACC__
 #include "global_heap.cuh"
+#else
+namespace cu_managed
+{
+#if defined(__clang__)
+  inline constexpr std::size_t arrayCookieOverhead = 0;
+#else
+  inline constexpr std::size_t arrayCookieOverhead = heap_config::dataAlignment;
+#endif
+}
+#endif
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <new>
 #include <utility>
@@ -39,29 +53,63 @@ namespace cu_managed
   public:
     __host__ __device__ static void* operator new(std::size_t size)
     {
-      return cu_managed::allocate(size == 0 ? 1u : size);
+      size = size == 0 ? 1u : size;   // unique non-null for new(0)
+#if defined(__CUDA_ARCH__)
+      return cu_managed::allocate(size);
+#else
+      void* ptr = cu_managed::host::allocate_or_malloc(size);
+      if(ptr == nullptr)
+        throw std::bad_alloc();
+      return ptr;
+#endif
     }
 
     __host__ __device__ static void* operator new[](std::size_t size)
     {
-      // Reserve the same cookie slot on host and device. nvcc writes its
-      // element-count cookie in front of the device array pointer; using the
-      // same offset on the host makes host/device cross-deletion safe.
-      char* base = static_cast<char*>(
+      if(size > std::numeric_limits<std::size_t>::max()
+                  - cu_managed::arrayCookieOverhead)
+      {
+#if defined(__CUDA_ARCH__)
+        __trap();
+#else
+        throw std::bad_alloc();
+#endif
+      }
+
+      char* base;
+#if defined(__CUDA_ARCH__)
+      base = static_cast<char*>(
           cu_managed::allocate(size + cu_managed::arrayCookieOverhead));
+#else
+      base = static_cast<char*>(
+          cu_managed::host::allocate_or_malloc(size + cu_managed::arrayCookieOverhead));
+      if(base == nullptr)
+        throw std::bad_alloc();
+#endif
       return base + cu_managed::arrayCookieOverhead;
     }
 
     __host__ __device__ static void operator delete(void* ptr) noexcept
     {
-      cu_managed::deallocate(ptr);
+      if(ptr == nullptr)
+        return;
+#if defined(__CUDA_ARCH__)
+      cu_managed::freeDevice(ptr);
+#else
+      cu_managed::host::deallocate_or_free(ptr);
+#endif
     }
 
     __host__ __device__ static void operator delete[](void* ptr) noexcept
     {
-      if(ptr != nullptr)
-        cu_managed::deallocate(
-            static_cast<char*>(ptr) - cu_managed::arrayCookieOverhead);
+      if(ptr == nullptr)
+        return;
+      char* base = static_cast<char*>(ptr) - cu_managed::arrayCookieOverhead;
+#if defined(__CUDA_ARCH__)
+      cu_managed::freeDevice(base);
+#else
+      cu_managed::host::deallocate_or_free(base);
+#endif
     }
 
     __host__ __device__ static void operator delete(void* ptr, std::size_t) noexcept
@@ -94,6 +142,7 @@ namespace cu_managed
     }
   };
 
+#if defined(__CUDACC__)
   template<class T>
   struct managed_deleter
   {
@@ -119,10 +168,10 @@ namespace cu_managed
 
     if(sizeof(T) > static_cast<std::size_t>(UINT32_MAX))
       throw std::bad_alloc();
-    if(hostHeap == nullptr)
+    if(!cu_managed::host::heapInitialized())
       throw std::bad_alloc();
 
-    void* memory = hostHeap->alloc(static_cast<uint32_t>(sizeof(T)));
+    void* memory = cu_managed::host::allocate(static_cast<std::uint32_t>(sizeof(T)));
     if(memory == nullptr)
       throw std::bad_alloc();
 
@@ -133,7 +182,7 @@ namespace cu_managed
     }
     catch(...)
     {
-      hostHeap->dealloc(memory);
+      cu_managed::host::deallocate(memory);
       throw;
     }
   }
@@ -141,7 +190,7 @@ namespace cu_managed
   /**
    * Construct a host-visible object in an explicitly supplied heap instance.
    * Use this with a local heap created by the application; make() is
-   * hard-wired to the process-wide cu_managed::hostHeap.
+   * hard-wired to the process-wide managed host heap.
    */
   template<class T, class Heap, class... Args>
   __host__ std::unique_ptr<T, heap_deleter<T, Heap>>
@@ -172,6 +221,7 @@ namespace cu_managed
       throw;
     }
   }
+#endif
 
 
 }
