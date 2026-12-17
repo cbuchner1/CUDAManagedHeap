@@ -1,0 +1,117 @@
+#pragma once
+
+// STL allocator backed by the global managed heap. It is useful for host-side
+// containers whose element storage should be visible to CUDA kernels through
+// the managed/UVA mapping. The container object itself remains host-side.
+
+#include <cu_managed/host.hpp>
+
+#include <cstddef>
+#include <limits>
+#include <memory>
+#include <new>
+#include <type_traits>
+
+namespace cu_managed
+{
+  template<class T>
+  class stl_allocator
+  {
+  public:
+    using value_type = T;
+    using size_type = std::size_t;
+    using difference_type = std::ptrdiff_t;
+    using propagate_on_container_copy_assignment = std::true_type;
+    using propagate_on_container_move_assignment = std::true_type;
+    using propagate_on_container_swap = std::true_type;
+    using is_always_equal = std::false_type;
+
+    template<class U>
+    struct rebind
+    {
+      using other = stl_allocator<U>;
+    };
+
+    // The default allocator follows the heap state at construction time:
+    // managed when a global heap is active, otherwise the ordinary C++ heap.
+    stl_allocator() noexcept : managed_(host::heapInitialized()) {}
+
+    // Explicitly select the managed or ordinary host heap.
+    explicit stl_allocator(bool managed) noexcept : managed_(managed) {}
+
+    template<class U>
+    stl_allocator(const stl_allocator<U>& other) noexcept
+        : managed_(other.managed_)
+    {
+    }
+
+    T* allocate(std::size_t count)
+    {
+      if(count > max_size())
+        throw std::bad_alloc();
+      if(count == 0)
+        count = 1;
+
+      if(!managed_)
+        return std::allocator<T>{}.allocate(count);
+
+      if constexpr (alignof(T) > heap_config::dataAlignment)
+      {
+        throw std::bad_alloc();
+      }
+      else
+      {
+        return static_cast<T*>(host::allocate(count * sizeof(T)));
+      }
+    }
+
+    void deallocate(T* ptr, std::size_t count) noexcept
+    {
+      if(ptr == nullptr)
+        return;
+      if(managed_)
+      {
+        try
+        {
+          host::deallocate(ptr);
+        }
+        catch(...)
+        {
+          // Allocator deallocation must not throw. A heap lifetime violation
+          // is a caller contract violation; avoid corrupting the system.
+        }
+      }
+      else
+      {
+        std::allocator<T>{}.deallocate(ptr, count);
+      }
+    }
+
+    size_type max_size() const noexcept
+    {
+      return std::numeric_limits<size_type>::max() / sizeof(T);
+    }
+
+    bool managed() const noexcept { return managed_; }
+
+    template<class U>
+    bool operator==(const stl_allocator<U>& other) const noexcept
+    {
+      return managed_ == other.managed_;
+    }
+
+    template<class U>
+    bool operator!=(const stl_allocator<U>& other) const noexcept
+    {
+      return !(*this == other);
+    }
+
+  private:
+    template<class U>
+    friend class stl_allocator;
+
+    bool managed_ = false;
+  };
+
+
+} // namespace cu_managed

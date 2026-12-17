@@ -13,6 +13,7 @@
 - [Global device new/delete](device-new-delete.md) — opt-in RDC replacement.
 - [Error handling](error-handling.md) — two-layer host/device contract.
 - Host-only API: `<cu_managed/host.hpp>` for plain C++ consumers.
+- [STL allocators](stl-allocators.md) — `stl_allocator` for managed element storage.
 - [Concurrency and scope limitations](concurrency.md) — current single-process model.
 - [Known weaknesses](../WEAKNESSES.md)
 - [Differences from the paper](../PAPER_DIFFERENCES.md)

@@ -90,6 +90,7 @@ installation.
 - Local heap instance (managed heap object, explicit device pointer): [examples/local_heap/main.cu](examples/local_heap/main.cu)
 - `cu_managed_main` convenience header: [examples/managed_main/main.cu](examples/managed_main/main.cu)
 - `make()` host-side helper: [examples/make/main.cu](examples/make/main.cu)
+- STL allocator + managed container: [examples/stl_allocator/main.cu](examples/stl_allocator/main.cu)
 - Multi-translation-unit device `new`/`delete`: [docs/device-new-delete.md](docs/device-new-delete.md)
 - `cu_managed::Object` inheritance: [docs/managed-objects.md](docs/managed-objects.md)
 - Pinned-stack details and restrictions: [docs/pinned-stack.md](docs/pinned-stack.md)

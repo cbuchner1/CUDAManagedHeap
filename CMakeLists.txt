@@ -23,7 +23,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CUDA_STANDARD 20)
 set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 
-project(cudamanagedheap VERSION 0.3.4 LANGUAGES CUDA CXX)
+project(cudamanagedheap VERSION 0.4.0 LANGUAGES CUDA CXX)
 
 find_package(CUDAToolkit REQUIRED)
 
@@ -211,6 +211,15 @@ cu_managed_enable_global_heap(cudamanagedheap_local)
 cu_managed_configure(cudamanagedheap_local)
 cu_managed_enable_host_api(cudamanagedheap_local)
 
+# Demonstrates standard containers backed by the managed heap.
+add_executable(cudamanagedheap_stl_allocator examples/stl_allocator/main.cu)
+cu_managed_configure(cudamanagedheap_stl_allocator)
+cu_managed_enable_host_api(cudamanagedheap_stl_allocator)
+add_test(NAME cudamanagedheap_stl_allocator
+    COMMAND cudamanagedheap_stl_allocator)
+set_tests_properties(cudamanagedheap_stl_allocator PROPERTIES
+    RESOURCE_LOCK gpu RUN_SERIAL TRUE)
+
 # Demonstrates the cu_managed_main convenience header (pinned-stack worker).
 add_executable(cudamanagedheap_managed_main examples/managed_main/main.cu)
 cu_managed_enable_managed_objects(cudamanagedheap_managed_main)
@@ -283,6 +292,23 @@ cu_managed_enable_host_api(test_host_api)
 gtest_discover_tests(test_host_api
     TEST_PREFIX "test_host_api."
     PROPERTIES RESOURCE_LOCK gpu RUN_SERIAL TRUE
+    DISCOVERY_MODE PRE_TEST)
+
+add_executable(test_stl_allocator tests/test_stl_allocator.cu)
+target_link_libraries(test_stl_allocator PRIVATE gtest_main Threads::Threads)
+cu_managed_configure(test_stl_allocator)
+cu_managed_enable_host_api(test_stl_allocator)
+gtest_discover_tests(test_stl_allocator
+    TEST_PREFIX "test_stl_allocator."
+    PROPERTIES RESOURCE_LOCK gpu RUN_SERIAL TRUE
+    DISCOVERY_MODE PRE_TEST)
+
+add_executable(test_stl_allocator_cpu tests/test_stl_allocator_cpu.cpp)
+target_link_libraries(test_stl_allocator_cpu PRIVATE gtest_main Threads::Threads)
+cu_managed_configure(test_stl_allocator_cpu)
+cu_managed_enable_host_api(test_stl_allocator_cpu)
+gtest_discover_tests(test_stl_allocator_cpu
+    TEST_PREFIX "test_stl_allocator_cpu."
     DISCOVERY_MODE PRE_TEST)
 
 add_executable(test_global_heap tests/test_global_heap.cu)
