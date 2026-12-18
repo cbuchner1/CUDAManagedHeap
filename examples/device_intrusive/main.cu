@@ -1,0 +1,49 @@
+// Device-only intrusive ownership. The reference count lives in the managed
+// object and uses device-scope atomics.
+
+#include <cu_managed/host.hpp>
+#include <cu_managed/managed_ptr.cuh>
+
+#include <cuda_runtime.h>
+
+#include <cstdio>
+
+struct Node : cu_managed::device_ref_counted<Node>
+{
+  __device__ explicit Node(int initial) : value(initial) {}
+  __device__ ~Node() {}
+  int value;
+};
+
+__global__ void useDeviceIntrusive(int* out)
+{
+  auto first = cu_managed::make_device_intrusive<Node>(43);
+  auto second = first;
+  out[0] = second->value;
+  out[1] = static_cast<int>(first.use_count());
+}
+
+int main()
+{
+  if(!cu_managed::host::available())
+  {
+    std::printf("This example requires a CUDA device with managed memory.\n");
+    return 0;
+  }
+
+  cu_managed::host::initHeap(8U * 1024U * 1024U);
+  {
+    int* out = nullptr;
+    if(cudaMallocManaged(reinterpret_cast<void**>(&out), 2 * sizeof(int)) !=
+       cudaSuccess)
+      return 1;
+    useDeviceIntrusive<<<1, 1>>>(out);
+    if(cudaDeviceSynchronize() != cudaSuccess)
+      return 1;
+    std::printf("device-intrusive value: %d (use_count=%d)\n",
+                out[0], out[1]);
+    cudaFree(out);
+  }
+  cu_managed::host::destroyHeap();
+  return 0;
+}

@@ -10,6 +10,8 @@ Each example lives in its own subdirectory with a single entry translation unit
 - [`host_unique/main.cu`](host_unique/main.cu) — `make_host_unique()` host-side construction.
 - [`device_unique/main.cu`](device_unique/main.cu) — `make_device_unique()` device-local ownership.
 - [`managed_shared/main.cu`](managed_shared/main.cu) — shared and weak managed pointers with host/device reference counting.
+- [`device_shared/main.cu`](device_shared/main.cu) — device-only shared/weak ownership using device-scope atomics.
+- [`device_intrusive/main.cu`](device_intrusive/main.cu) — device-only intrusive ownership using device-scope atomics.
 - [`managed_intrusive/main.cu`](managed_intrusive/main.cu) — intrusive managed ownership on host and device.
 - [`newdelete/main.cu`](newdelete/main.cu) — multi-TU global device
   `new`/`delete`.

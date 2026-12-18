@@ -28,6 +28,11 @@ element storage on the managed heap.
 - `cu_managed::device_unique_ptr` / `make_device_unique` — device-local unique ownership; the object
   is created, used, and destroyed on the device. There is intentionally no host/device ownership
   handoff.
+- `cu_managed::device_shared_ptr` / `make_device_shared` — device-only shared ownership using
+  device-scope atomics; `device_weak_ptr` provides device-only weak observation; the host must
+  not access their control blocks.
+- `cu_managed::device_intrusive_ptr` / `make_device_intrusive` — device-only intrusive
+  ownership for types deriving from `device_ref_counted`, using device-scope atomics.
 - `cu_managed::managed_shared_ptr` / `make_managed_shared` — shared ownership with a control block in
   managed memory and system-scope reference counting, so host and device copies can be released
   concurrently.
@@ -35,7 +40,7 @@ element storage on the managed heap.
 - `cu_managed::managed_intrusive_ptr` / `make_managed_intrusive` — intrusive ownership for types
   deriving from `cu_managed::managed_ref_counted`.
 
-See [Managed smart pointers](docs/managed-smart-pointers.md) for requirements and lifetime rules.
+See [Managed smart pointers](docs/managed-smart-pointers.md) for requirements, a choosing guide, and benchmark notes.
 
 See [PAPER_DIFFERENCES.md](PAPER_DIFFERENCES.md) for where this implementation differs from the
 ScatterAlloc paper and which differences were inherited from the HZDR fork.
@@ -113,6 +118,8 @@ installation.
 - Host-owned unique pointer: [examples/host_unique/main.cu](examples/host_unique/main.cu)
 - Device-local unique ownership: [examples/device_unique/main.cu](examples/device_unique/main.cu)
 - Shared and weak smart pointers: [examples/managed_shared/main.cu](examples/managed_shared/main.cu)
+- Device-only shared smart pointers: [examples/device_shared/main.cu](examples/device_shared/main.cu)
+- Device-only intrusive smart pointers: [examples/device_intrusive/main.cu](examples/device_intrusive/main.cu)
 - Intrusive smart pointers: [examples/managed_intrusive/main.cu](examples/managed_intrusive/main.cu)
 - STL allocator + managed container: [examples/stl_allocator/main.cu](examples/stl_allocator/main.cu)
 - Multi-translation-unit device `new`/`delete`: [docs/device-new-delete.md](docs/device-new-delete.md)

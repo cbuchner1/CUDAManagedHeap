@@ -23,7 +23,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CUDA_STANDARD 20)
 set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 
-project(cudamanagedheap VERSION 0.5.0 LANGUAGES CUDA CXX)
+project(cudamanagedheap VERSION 0.5.1 LANGUAGES CUDA CXX)
 
 find_package(CUDAToolkit REQUIRED)
 
@@ -225,6 +225,24 @@ cu_managed_enable_host_api(cudamanagedheap_device_unique)
 add_test(NAME cudamanagedheap_device_unique
     COMMAND cudamanagedheap_device_unique)
 set_tests_properties(cudamanagedheap_device_unique PROPERTIES
+    RESOURCE_LOCK gpu RUN_SERIAL TRUE)
+
+# Device-only shared ownership with device-scope atomics.
+add_executable(cudamanagedheap_device_shared examples/device_shared/main.cu)
+cu_managed_configure(cudamanagedheap_device_shared)
+cu_managed_enable_host_api(cudamanagedheap_device_shared)
+add_test(NAME cudamanagedheap_device_shared
+    COMMAND cudamanagedheap_device_shared)
+set_tests_properties(cudamanagedheap_device_shared PROPERTIES
+    RESOURCE_LOCK gpu RUN_SERIAL TRUE)
+
+# Device-only intrusive ownership.
+add_executable(cudamanagedheap_device_intrusive examples/device_intrusive/main.cu)
+cu_managed_configure(cudamanagedheap_device_intrusive)
+cu_managed_enable_host_api(cudamanagedheap_device_intrusive)
+add_test(NAME cudamanagedheap_device_intrusive
+    COMMAND cudamanagedheap_device_intrusive)
+set_tests_properties(cudamanagedheap_device_intrusive PROPERTIES
     RESOURCE_LOCK gpu RUN_SERIAL TRUE)
 
 # Intrusive managed ownership.

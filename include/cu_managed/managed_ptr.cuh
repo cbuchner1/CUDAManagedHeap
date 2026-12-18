@@ -548,6 +548,301 @@ namespace cu_managed
     return managed_intrusive_ptr<T>(
         object, typename managed_intrusive_ptr<T>::adopt_tag{});
   }
+
+#if defined(__CUDACC__)
+  namespace smart_detail
+  {
+    template<class T>
+    struct device_shared_block
+    {
+      unsigned int strong = 1u;
+      unsigned int weak = 1u;
+      alignas(T) unsigned char storage[sizeof(T)];
+
+      __device__ T* object() noexcept
+      {
+        return reinterpret_cast<T*>(storage);
+      }
+    };
+  }
+
+  template<class T>
+  class device_weak_ptr;
+
+  // Device-only shared ownership. The control block and object are allocated
+  // from the managed heap, but all access and reference counting are device
+  // scope; the host must not access the control block. Use managed_shared_ptr
+  // when ownership spans host and device.
+  template<class T>
+  class device_shared_ptr
+  {
+  public:
+    __device__ device_shared_ptr() noexcept = default;
+
+    __device__ device_shared_ptr(const device_shared_ptr& other) noexcept
+        : block_(other.block_)
+    {
+      if(block_)
+        atomicAdd(&block_->strong, 1u);
+    }
+
+    __device__ device_shared_ptr(device_shared_ptr&& other) noexcept
+        : block_(other.block_)
+    {
+      other.block_ = nullptr;
+    }
+
+    __device__ ~device_shared_ptr()
+    {
+      release();
+    }
+
+    __device__ device_shared_ptr& operator=(const device_shared_ptr& other) noexcept
+    {
+      if(this != &other)
+      {
+        smart_detail::device_shared_block<T>* old = block_;
+        block_ = other.block_;
+        if(block_)
+          atomicAdd(&block_->strong, 1u);
+        release_block(old);
+      }
+      return *this;
+    }
+
+    __device__ device_shared_ptr& operator=(device_shared_ptr&& other) noexcept
+    {
+      if(this != &other)
+      {
+        release();
+        block_ = other.block_;
+        other.block_ = nullptr;
+      }
+      return *this;
+    }
+
+    __device__ T* get() const noexcept
+    {
+      return block_ ? block_->object() : nullptr;
+    }
+
+    __device__ T& operator*() const { return *get(); }
+    __device__ T* operator->() const noexcept { return get(); }
+    __device__ explicit operator bool() const noexcept
+    {
+      return block_ != nullptr;
+    }
+
+    __device__ unsigned int use_count() const noexcept
+    {
+      return block_ ? atomicAdd(&block_->strong, 0u) : 0u;
+    }
+
+    __device__ void reset() noexcept
+    {
+      release();
+    }
+
+    __device__ void swap(device_shared_ptr& other) noexcept
+    {
+      auto* temporary = block_;
+      block_ = other.block_;
+      other.block_ = temporary;
+    }
+
+    __device__ device_weak_ptr<T> weak() const;
+
+  private:
+    struct adopt_tag
+    {
+    };
+
+    __device__ explicit device_shared_ptr(
+        smart_detail::device_shared_block<T>* block, adopt_tag) noexcept
+        : block_(block)
+    {
+    }
+
+    template<class U, class... Args>
+    friend __device__ device_shared_ptr<U> make_device_shared(Args&&... args);
+    friend class device_weak_ptr<T>;
+
+    __device__ void release() noexcept
+    {
+      auto* old = block_;
+      block_ = nullptr;
+      release_block(old);
+    }
+
+    __device__ static void release_weak(
+        smart_detail::device_shared_block<T>* block) noexcept
+    {
+      if(block == nullptr)
+        return;
+      if(atomicSub(&block->weak, 1u) == 1u)
+      {
+        __threadfence();
+        cu_managed::deallocate(block);
+      }
+    }
+
+    __device__ static void release_block(
+        smart_detail::device_shared_block<T>* block) noexcept
+    {
+      if(block == nullptr)
+        return;
+      if(atomicSub(&block->strong, 1u) == 1u)
+      {
+        __threadfence();
+        block->object()->~T();
+        release_weak(block);
+      }
+    }
+
+    smart_detail::device_shared_block<T>* block_ = nullptr;
+  };
+
+  // Device-only weak reference to a device_shared_ptr. It keeps the control
+  // block alive without keeping the payload alive.
+  template<class T>
+  class device_weak_ptr
+  {
+  public:
+    __device__ device_weak_ptr() noexcept = default;
+
+    __device__ device_weak_ptr(const device_shared_ptr<T>& shared) noexcept
+        : block_(shared.block_)
+    {
+      if(block_)
+        atomicAdd(&block_->weak, 1u);
+    }
+
+    __device__ device_weak_ptr(const device_weak_ptr& other) noexcept
+        : block_(other.block_)
+    {
+      if(block_)
+        atomicAdd(&block_->weak, 1u);
+    }
+
+    __device__ device_weak_ptr(device_weak_ptr&& other) noexcept
+        : block_(other.block_)
+    {
+      other.block_ = nullptr;
+    }
+
+    __device__ ~device_weak_ptr()
+    {
+      reset();
+    }
+
+    __device__ device_weak_ptr& operator=(
+        const device_weak_ptr& other) noexcept
+    {
+      if(this != &other)
+      {
+        auto* old = block_;
+        block_ = other.block_;
+        if(block_)
+          atomicAdd(&block_->weak, 1u);
+        device_shared_ptr<T>::release_weak(old);
+      }
+      return *this;
+    }
+
+    __device__ device_weak_ptr& operator=(device_weak_ptr&& other) noexcept
+    {
+      if(this != &other)
+      {
+        reset();
+        block_ = other.block_;
+        other.block_ = nullptr;
+      }
+      return *this;
+    }
+
+    __device__ unsigned int use_count() const noexcept
+    {
+      return block_ ? atomicAdd(&block_->strong, 0u) : 0u;
+    }
+
+    __device__ bool expired() const noexcept
+    {
+      return use_count() == 0u;
+    }
+
+    __device__ device_shared_ptr<T> lock() const noexcept
+    {
+      if(block_ == nullptr)
+        return {};
+
+      // Keep the control block alive while promoting the weak reference.
+      atomicAdd(&block_->weak, 1u);
+      unsigned int old = atomicAdd(&block_->strong, 0u);
+      bool promoted = false;
+      while(old != 0u)
+      {
+        const unsigned int previous =
+            atomicCAS(&block_->strong, old, old + 1u);
+        if(previous == old)
+        {
+          promoted = true;
+          break;
+        }
+        old = previous;
+      }
+
+      if(!promoted)
+      {
+        device_shared_ptr<T>::release_weak(block_);
+        return {};
+      }
+
+      device_shared_ptr<T>::release_weak(block_);
+      return device_shared_ptr<T>(
+          block_, typename device_shared_ptr<T>::adopt_tag{});
+    }
+
+    __device__ void reset() noexcept
+    {
+      auto* old = block_;
+      block_ = nullptr;
+      device_shared_ptr<T>::release_weak(old);
+    }
+
+    __device__ void swap(device_weak_ptr& other) noexcept
+    {
+      auto* temporary = block_;
+      block_ = other.block_;
+      other.block_ = temporary;
+    }
+
+  private:
+    smart_detail::device_shared_block<T>* block_ = nullptr;
+  };
+
+  template<class T>
+  __device__ device_weak_ptr<T> device_shared_ptr<T>::weak() const
+  {
+    return device_weak_ptr<T>(*this);
+  }
+
+  template<class T, class... Args>
+  __device__ device_shared_ptr<T> make_device_shared(Args&&... args)
+  {
+    using block_type = smart_detail::device_shared_block<T>;
+    static_assert(alignof(block_type) <= heap_config::dataAlignment,
+                  "device_shared_ptr: T alignment exceeds heap alignment");
+
+    block_type* block = static_cast<block_type*>(
+        cu_managed::allocate(sizeof(block_type)));
+    block->strong = 1u;
+    block->weak = 1u;
+    ::new (static_cast<void*>(block->storage)) T(std::forward<Args>(args)...);
+    return device_shared_ptr<T>(
+        block, typename device_shared_ptr<T>::adopt_tag{});
+  }
+#endif
+
 #if defined(__CUDACC__)
   // Device-local unique ownership. This type intentionally has no cross-domain
   // adoption/release bridge; use managed_shared_ptr when ownership must span
@@ -633,6 +928,151 @@ namespace cu_managed
     T* object = ::new (memory) T(std::forward<Args>(args)...);
     return device_unique_ptr<T>(
         object, typename device_unique_ptr<T>::adopt_tag{});
+  }
+#endif
+
+#if defined(__CUDACC__)
+  // Device-only intrusive reference counting. The count lives in the managed
+  // object and uses device-scope atomics; the host must not access it.
+  template<class Derived>
+  class device_ref_counted : public Object
+  {
+  public:
+    __device__ device_ref_counted() noexcept = default;
+    device_ref_counted(const device_ref_counted&) = delete;
+    device_ref_counted& operator=(const device_ref_counted&) = delete;
+
+    __device__ void retain() noexcept
+    {
+      atomicAdd(&refs_, 1u);
+    }
+
+    __device__ void release() noexcept
+    {
+      if(atomicSub(&refs_, 1u) == 1u)
+      {
+        __threadfence();
+        delete static_cast<Derived*>(this);
+      }
+    }
+
+    __device__ unsigned int use_count() const noexcept
+    {
+      return atomicAdd(const_cast<unsigned int*>(&refs_), 0u);
+    }
+
+  protected:
+    __device__ ~device_ref_counted() = default;
+
+  private:
+    unsigned int refs_ = 1u;
+  };
+
+  template<class T>
+  class device_intrusive_ptr
+  {
+  public:
+    __device__ device_intrusive_ptr() noexcept = default;
+
+    __device__ device_intrusive_ptr(
+        const device_intrusive_ptr& other) noexcept
+        : ptr_(other.ptr_)
+    {
+      if(ptr_)
+        ptr_->retain();
+    }
+
+    __device__ device_intrusive_ptr(device_intrusive_ptr&& other) noexcept
+        : ptr_(other.ptr_)
+    {
+      other.ptr_ = nullptr;
+    }
+
+    __device__ ~device_intrusive_ptr()
+    {
+      if(ptr_)
+        ptr_->release();
+    }
+
+    __device__ device_intrusive_ptr& operator=(
+        const device_intrusive_ptr& other) noexcept
+    {
+      if(this != &other)
+      {
+        T* old = ptr_;
+        ptr_ = other.ptr_;
+        if(ptr_)
+          ptr_->retain();
+        if(old)
+          old->release();
+      }
+      return *this;
+    }
+
+    __device__ device_intrusive_ptr& operator=(
+        device_intrusive_ptr&& other) noexcept
+    {
+      if(this != &other)
+      {
+        if(ptr_)
+          ptr_->release();
+        ptr_ = other.ptr_;
+        other.ptr_ = nullptr;
+      }
+      return *this;
+    }
+
+    __device__ T* get() const noexcept { return ptr_; }
+    __device__ T& operator*() const { return *ptr_; }
+    __device__ T* operator->() const noexcept { return ptr_; }
+    __device__ explicit operator bool() const noexcept
+    {
+      return ptr_ != nullptr;
+    }
+
+    __device__ unsigned int use_count() const noexcept
+    {
+      return ptr_ ? ptr_->use_count() : 0u;
+    }
+
+    __device__ void reset() noexcept
+    {
+      T* old = ptr_;
+      ptr_ = nullptr;
+      if(old)
+        old->release();
+    }
+
+    __device__ void swap(device_intrusive_ptr& other) noexcept
+    {
+      T* temporary = ptr_;
+      ptr_ = other.ptr_;
+      other.ptr_ = temporary;
+    }
+
+  private:
+    struct adopt_tag
+    {
+    };
+
+    __device__ explicit device_intrusive_ptr(T* ptr, adopt_tag) noexcept
+        : ptr_(ptr)
+    {
+    }
+
+    template<class U, class... Args>
+    friend __device__ device_intrusive_ptr<U>
+    make_device_intrusive(Args&&... args);
+
+    T* ptr_ = nullptr;
+  };
+
+  template<class T, class... Args>
+  __device__ device_intrusive_ptr<T> make_device_intrusive(Args&&... args)
+  {
+    T* object = new T(std::forward<Args>(args)...);
+    return device_intrusive_ptr<T>(
+        object, typename device_intrusive_ptr<T>::adopt_tag{});
   }
 #endif
 

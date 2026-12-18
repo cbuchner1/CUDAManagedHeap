@@ -3,7 +3,8 @@
 These are standard-library-style smart pointers with a control block (or
 intrusive counter) in managed memory. They are distinct from `std::shared_ptr`
 and `std::unique_ptr`; use the `cu_managed::host_unique_ptr`,
-`cu_managed::device_unique_ptr`, and `cu_managed::managed_*` names.
+`cu_managed::device_unique_ptr`, `cu_managed::device_shared_ptr`,
+`cu_managed::device_intrusive_ptr`, and `cu_managed::managed_*` names.
 
 ## Shared ownership
 
@@ -63,6 +64,63 @@ the object to the managed heap. The device may use `object.get()`, but it does
 not own or delete the object. `make_host_unique_on(heap, ...)` targets a local
 heap and returns `host_unique_ptr_on<T, Heap>`.
 
+## Device-only shared pointers
+
+```cpp
+__global__ void worker(int* out)
+{
+  auto first = cu_managed::make_device_shared<Payload>(42);
+  auto second = first;
+  out[0] = second->value;
+}
+```
+
+`device_shared_ptr<T>` is device-only and uses device-scope `atomicAdd` /
+`atomicSub` operations rather than system-scope atomics. It is intended for
+objects whose ownership and control-block access remain entirely on one
+device. The host must not retain, release, or inspect the control block.
+
+The object and control block are still allocated from the managed heap, so
+their addresses are UVA-accessible, but the host must treat them as
+device-owned.
+
+`device_weak_ptr<T>` provides device-only weak observation and has the same
+`lock()` / `expired()` / `use_count()` semantics as `managed_weak_ptr`:
+
+```cpp
+auto weak = first.weak();
+if(auto locked = weak.lock())
+  use(locked->value);
+```
+
+The weak count is also updated with device-scope atomics; host code must not
+inspect either count.
+
+## Device-only intrusive pointers
+
+For device-only types that already use intrusive reference counting:
+
+```cpp
+struct Node : cu_managed::device_ref_counted<Node>
+{
+  __device__ Node(int v) : value(v) {}
+  __device__ ~Node() {}
+  int value;
+};
+
+__global__ void worker(int* out)
+{
+  auto node = cu_managed::make_device_intrusive<Node>(7);
+  out[0] = node->value;
+}
+```
+
+`device_ref_counted<Derived>` puts the count in the object and uses device-scope
+atomics. `device_intrusive_ptr<T>` stores only the object pointer and has no
+weak-pointer variant. The object must be device-allocated and device-deletable;
+the host must not access it or its count. Use `device_shared_ptr` instead when
+weak observation or a separate control block is required.
+
 ## Device-local unique pointers
 
 ```cpp
@@ -79,6 +137,62 @@ deallocates it on the device. There is intentionally no host-side adoption or
 cross-domain `release` bridge; use `managed_shared_ptr` when ownership must
 span host and device.
 
+## Choosing a pointer
+
+| Need | Type | Reference counting | Use when |
+|---|---|---|---|
+| Host owns, device only uses | `host_unique_ptr<T>` | none | The host controls lifetime; the device uses `get()`. |
+| Device owns locally | `device_unique_ptr<T>` | none | The object is created, used, and destroyed in device code. |
+| Shared, device only | `device_shared_ptr<T>` / `device_weak_ptr<T>` | device-scope atomics | Every owner and every control-block access is on one device; the host is excluded. |
+| Shared, device only, intrusive | `device_intrusive_ptr<T>` | device-scope atomics | The type already derives from `device_ref_counted`; the host is excluded. |
+| Shared across host and device | `managed_shared_ptr<T>` / `managed_weak_ptr<T>` | system-scope atomics | Host and device may independently retain/release the same object. |
+| Shared across host and device, intrusive | `managed_intrusive_ptr<T>` | system-scope atomics | The type already derives from `managed_ref_counted`. |
+
+Use unique ownership whenever possible. It avoids reference-count atomics
+entirely and makes ownership explicit. Use `device_shared_ptr` or
+`device_intrusive_ptr` only when the host truly never touches the control block;
+use `managed_shared_ptr` or `managed_intrusive_ptr` whenever host and device
+ownership can overlap. There is no supported ownership handoff between host and
+device unique pointers.
+
+## Performance notes
+
+Every strong copy performs one atomic increment and every destruction performs
+one atomic decrement. `weak_ptr::lock()` is more expensive because it also
+updates the weak count and performs a compare/exchange on the strong count.
+`use_count()` is a diagnostic operation and performs an atomic load; avoid it in
+hot loops.
+
+`device_shared_ptr` can be faster than `managed_shared_ptr` because device-scope
+atomics do not need the system coherence/fence path. The benefit depends heavily
+on contention. A microbenchmark on a TITAN V (CUDA 12.9, 80 blocks × 256
+threads, 20,000 iterations per thread, best of five) measured the following
+retain/release-pair throughput, with the host inactive and both pointer types
+created on the device:
+
+| Access pattern | Objects | `managed_shared_ptr` | `device_shared_ptr` | Relative |
+|---|---:|---:|---:|---:|
+| One pointer shared by all threads | 1 | 536.9 Mpair/s | 538.7 Mpair/s | 1.00× |
+| One pointer per block, 256 threads each | 80 | 1220.9 Mpair/s | 2383.1 Mpair/s | 1.95× |
+| One pointer per thread | 20,480 | 23,296 Mpair/s | 20,527 Mpair/s | 0.88× |
+
+A pair is one retain plus one release, i.e. two atomic operations. These
+numbers are a single-device observation, not a portability guarantee. The main
+conclusions are:
+
+- A single hot shared pointer is limited by contention on one counter; device
+  scope does not help there.
+- Under moderate contention, device-scope atomics showed about a 2× throughput
+  benefit.
+- With many independent objects and no contention, atomic scope was not the
+  dominant cost; the measurement did not show a device-scope win.
+
+For high-frequency device work, acquire a shared pointer once at the kernel or
+scope boundary and use a raw pointer inside the loop. Avoid `weak_ptr::lock()`,
+`use_count()`, and repeated shared-pointer copies in hot loops; prefer
+`host_unique_ptr` or `device_unique_ptr` when shared ownership is not actually
+required.
+
 ## Examples
 
 - [`examples/host_unique/main.cu`](../examples/host_unique/main.cu) — host-owned
@@ -87,6 +201,10 @@ span host and device.
   device-local unique ownership.
 - [`examples/managed_shared/main.cu`](../examples/managed_shared/main.cu) —
   shared and weak pointers with host/device reference counting.
+- [`examples/device_shared/main.cu`](../examples/device_shared/main.cu) —
+  device-only shared ownership with device-scope atomics.
+- [`examples/device_intrusive/main.cu`](../examples/device_intrusive/main.cu) —
+  device-only intrusive ownership with device-scope atomics.
 - [`examples/managed_intrusive/main.cu`](../examples/managed_intrusive/main.cu) —
   intrusive ownership on host and device.
 
@@ -95,6 +213,8 @@ span host and device.
 - The global managed heap must be initialized and must outlive the pointer.
 - Shared and intrusive objects that may be destroyed on the device need a
   `__host__ __device__` destructor that is safe on the device.
+- `device_ref_counted` and `device_intrusive_ptr` objects must be device-created
+  and device-destroyed; they have no host or weak-pointer interface.
 - The payload itself still needs synchronization; only the reference count is
   thread-safe.
 - A smart-pointer **object** must not be copied/reset concurrently. Separate

@@ -7,7 +7,7 @@ paths are incorrect. The current suite covers 17 heap configurations and 24
 tests per configuration (408 CTest cases), plus nine managed-object tests,
 three alignment tests, five array new/delete tests, eight global-heap tests,
 four local-heap tests, four host-only API tests, one `cu_managed_main`
-example test, three large-allocation tests, one link-time configuration identity test, and one install-tree consumer test covering default, non-default, and large configurations, three STL allocator tests, one STL-allocator example test, ten managed smart-pointer tests, and four managed smart-pointer example tests (465 total).
+example test, three large-allocation tests, one link-time configuration identity test, and one install-tree consumer test covering default, non-default, and large configurations, three STL allocator tests, one STL-allocator example test, thirteen managed smart-pointer tests, and six managed smart-pointer example tests (470 total).
 
 ## Summary
 

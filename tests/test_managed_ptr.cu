@@ -16,6 +16,40 @@ namespace
     int value;
   };
 
+  struct DeviceRefTracked : cu_managed::device_ref_counted<DeviceRefTracked>
+  {
+    __device__ DeviceRefTracked(int initial, int* counter)
+        : value(initial), destroyed(counter)
+    {
+    }
+
+    __device__ ~DeviceRefTracked()
+    {
+      if(destroyed)
+        atomicAdd(destroyed, 1);
+    }
+
+    int value;
+    int* destroyed;
+  };
+
+  struct DeviceTrackedPayload
+  {
+    __device__ DeviceTrackedPayload(int initial, int* counter)
+        : value(initial), destroyed(counter)
+    {
+    }
+
+    __device__ ~DeviceTrackedPayload()
+    {
+      if(destroyed)
+        atomicAdd(destroyed, 1);
+    }
+
+    int value;
+    int* destroyed;
+  };
+
   struct RefPayload : cu_managed::managed_ref_counted<RefPayload>
   {
     __host__ __device__ explicit RefPayload(int initial = 0)
@@ -55,6 +89,37 @@ namespace
   {
     if(auto local = slot->lock())
       out[0] = local->value;
+  }
+
+  __global__ void useDeviceShared(int* destroyed, int* out)
+  {
+    auto first = cu_managed::make_device_shared<DeviceTrackedPayload>(
+        101, destroyed);
+    auto second = first;
+    out[0] = second->value;
+    out[1] = static_cast<int>(first.use_count());
+  }
+
+  __global__ void useDeviceWeak(int* destroyed, int* out)
+  {
+    auto first = cu_managed::make_device_shared<DeviceTrackedPayload>(
+        103, destroyed);
+    cu_managed::device_weak_ptr<DeviceTrackedPayload> weak = first.weak();
+    out[0] = static_cast<int>(weak.use_count());
+    first.reset();
+    out[1] = weak.expired() ? 1 : 0;
+    out[2] = static_cast<int>(weak.use_count());
+    auto locked = weak.lock();
+    out[3] = locked ? 1 : 0;
+  }
+
+  __global__ void useDeviceIntrusive(int* destroyed, int* out)
+  {
+    auto first = cu_managed::make_device_intrusive<DeviceRefTracked>(
+        107, destroyed);
+    auto second = first;
+    out[0] = second->value;
+    out[1] = static_cast<int>(first.use_count());
   }
 
   __global__ void useDeviceUnique(int* out)
@@ -277,4 +342,66 @@ TEST_F(ManagedPtrTest, ConcurrentHostDeviceRetainRelease)
 
   slot->~SharedPayload();
   cu_managed::host::deallocate(slot);
+}
+
+TEST_F(ManagedPtrTest, DeviceSharedPointer)
+{
+  int* destroyed = nullptr;
+  int* out = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&destroyed), sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&out), 2 * sizeof(int)),
+            cudaSuccess);
+  *destroyed = 0;
+
+  useDeviceShared<<<1, 1>>>(destroyed, out);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+  EXPECT_EQ(out[0], 101);
+  EXPECT_EQ(out[1], 2);
+  EXPECT_EQ(*destroyed, 1);
+
+  cudaFree(destroyed);
+  cudaFree(out);
+}
+
+TEST_F(ManagedPtrTest, DeviceWeakPointer)
+{
+  int* destroyed = nullptr;
+  int* out = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&destroyed), sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&out), 4 * sizeof(int)),
+            cudaSuccess);
+  *destroyed = 0;
+
+  useDeviceWeak<<<1, 1>>>(destroyed, out);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+  EXPECT_EQ(out[0], 1);
+  EXPECT_EQ(out[1], 1);
+  EXPECT_EQ(out[2], 0);
+  EXPECT_EQ(out[3], 0);
+  EXPECT_EQ(*destroyed, 1);
+
+  cudaFree(destroyed);
+  cudaFree(out);
+}
+
+TEST_F(ManagedPtrTest, DeviceIntrusivePointer)
+{
+  int* destroyed = nullptr;
+  int* out = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&destroyed), sizeof(int)),
+            cudaSuccess);
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&out), 2 * sizeof(int)),
+            cudaSuccess);
+  *destroyed = 0;
+
+  useDeviceIntrusive<<<1, 1>>>(destroyed, out);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+  EXPECT_EQ(out[0], 107);
+  EXPECT_EQ(out[1], 2);
+  EXPECT_EQ(*destroyed, 1);
+
+  cudaFree(destroyed);
+  cudaFree(out);
 }
