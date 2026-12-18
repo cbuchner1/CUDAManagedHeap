@@ -1,0 +1,7 @@
+#pragma once
+
+// Public memory header: managed smart pointers and the managed STL allocator.
+// Analogous in role to the standard <memory> header.
+
+#include <cu_managed/detail/managed_ptr.cuh>
+#include <cu_managed/stl_allocator.hpp>

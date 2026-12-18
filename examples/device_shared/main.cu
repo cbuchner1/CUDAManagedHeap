@@ -2,7 +2,7 @@
 // never accesses the control block.
 
 #include <cu_managed/host.hpp>
-#include <cu_managed/managed_ptr.cuh>
+#include <cu_managed/memory>
 
 #include <cuda_runtime.h>
 

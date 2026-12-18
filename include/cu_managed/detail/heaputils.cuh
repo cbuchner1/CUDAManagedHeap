@@ -215,7 +215,7 @@ inline int __popc(unsigned int x){ return __builtin_popcount(x); }
 #define warp_serial                                    \
   for (uint __mask = __ballot_sync(__activemask(), 1), \
             __num = __popc(__mask),                    \
-            __lanemask = GPUTools::lanemask_lt(),      \
+            __lanemask = cu_managed::detail::lanemask_lt(),      \
             __local_id = __popc(__lanemask & __mask),  \
             __active = 0;                              \
        __active < __num;                               \
@@ -224,8 +224,10 @@ inline int __popc(unsigned int x){ return __builtin_popcount(x); }
 #endif
 
 
-namespace GPUTools
+namespace cu_managed
 {
+  namespace detail
+  {
 
   template<int PSIZE>
   class __PointerEquivalent
@@ -240,7 +242,7 @@ namespace GPUTools
     typedef unsigned long long int type;
   };
 
-  typedef GPUTools::__PointerEquivalent<sizeof(char*)>::type PointerEquivalent;
+  typedef __PointerEquivalent<sizeof(char*)>::type PointerEquivalent;
 
 
   __host__ __device__ inline uint laneid()
@@ -355,4 +357,5 @@ namespace GPUTools
   template<class T>
   __host__ __device__ inline T divup(T a, T b) { return (a + b - 1)/b; }
 
-}
+  } // namespace detail
+} // namespace cu_managed

@@ -203,8 +203,8 @@ find_package(cu_managed CONFIG REQUIRED)
 The install tree contains `include/cu_managed/` and
 `lib/cmake/cu_managed/`, including `cu_managedHelpers.cmake` and the
 configuration-header template. The implementation class remains
-`GPUTools::ManagedHeap`; the public aliases are `cu_managed::Allocator` and
-`cu_managed::AllocatorFor`.
+The implementation class is `cu_managed::detail::ManagedHeap`; the public aliases are
+`cu_managed::Allocator` and `cu_managed::AllocatorFor`.
 
 ---
 

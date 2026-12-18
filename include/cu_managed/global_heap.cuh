@@ -3,7 +3,7 @@
 #include <cuda_runtime.h>
 
 #include "allocator.cuh"
-#include "array_header.hpp"
+#include <cu_managed/detail/array_header.hpp>
 #include "config.hpp"
 #include <cu_managed/heap_config.hpp>
 

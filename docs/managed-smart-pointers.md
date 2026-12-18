@@ -235,6 +235,14 @@ cu_managed_configure(my_app)
 cu_managed_enable_host_api(my_app)
 ```
 
-The files are CUDA-aware `.cuh` headers. The host unique-pointer API is
-available in plain C++ code; device unique pointers and shared/intrusive
-ownership are intended for translation units compiled with the CUDA toolchain.
+The public header is `<cu_managed/memory>`. The CUDA-aware implementation
+details live under `cu_managed::detail` and `include/cu_managed/detail/`; they
+are installed because the templates require their definitions, but they are not
+part of the supported API surface.
+
+`<cu_managed/managed_ptr.cuh>` is retained as a deprecated forwarding header for
+0.5.x compatibility and will be removed in 0.6.0.
+
+The host unique-pointer API is available in plain C++ code; device unique
+pointers and device-only shared/intrusive ownership are intended for translation
+units compiled with the CUDA toolchain.

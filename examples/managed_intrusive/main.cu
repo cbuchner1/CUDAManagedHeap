@@ -2,7 +2,7 @@
 // so its refcount is part of the managed object.
 
 #include <cu_managed/host.hpp>
-#include <cu_managed/managed_ptr.cuh>
+#include <cu_managed/memory>
 
 #include <cuda_runtime.h>
 

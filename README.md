@@ -21,7 +21,7 @@ element storage on the managed heap.
 
 ### Managed smart pointers
 
-`<cu_managed/managed_ptr.cuh>` adds standard-library-style ownership helpers for managed objects:
+`<cu_managed/memory>` adds standard-library-style ownership helpers for managed objects:
 
 - `cu_managed::host_unique_ptr` / `make_host_unique` — host-owned unique access to a managed object;
   the device may use `get()`, but does not own or delete it.

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <cu_managed/heaputils.cuh>
+#include <cu_managed/detail/heaputils.cuh>
 
 #include <cuda_runtime.h>
 

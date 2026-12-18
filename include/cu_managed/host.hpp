@@ -7,7 +7,7 @@
 // "Host-only" describes the source API, not the link: the final target still
 // requires CUDA::cudart and a device-link step.
 
-#include "array_header.hpp"
+#include <cu_managed/detail/array_header.hpp>
 #include <cu_managed/heap_config.hpp>
 
 #include <cstddef>
