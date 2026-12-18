@@ -23,7 +23,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CUDA_STANDARD 20)
 set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 
-project(cudamanagedheap VERSION 0.4.0 LANGUAGES CUDA CXX)
+project(cudamanagedheap VERSION 0.5.0 LANGUAGES CUDA CXX)
 
 find_package(CUDAToolkit REQUIRED)
 
@@ -200,10 +200,41 @@ add_executable(cudamanagedheap_newdelete
 )
 cu_managed_enable_global_heap(cudamanagedheap_newdelete)
 
-add_executable(cudamanagedheap_make examples/make/main.cu)
-cu_managed_enable_managed_objects(cudamanagedheap_make)
-cu_managed_configure(cudamanagedheap_make)
-cu_managed_enable_host_api(cudamanagedheap_make)
+add_executable(cudamanagedheap_host_unique examples/host_unique/main.cu)
+cu_managed_enable_managed_objects(cudamanagedheap_host_unique)
+cu_managed_configure(cudamanagedheap_host_unique)
+cu_managed_enable_host_api(cudamanagedheap_host_unique)
+add_test(NAME cudamanagedheap_host_unique
+    COMMAND cudamanagedheap_host_unique)
+set_tests_properties(cudamanagedheap_host_unique PROPERTIES
+    RESOURCE_LOCK gpu RUN_SERIAL TRUE)
+
+# Shared ownership with host/device reference counting and weak pointers.
+add_executable(cudamanagedheap_managed_shared examples/managed_shared/main.cu)
+cu_managed_configure(cudamanagedheap_managed_shared)
+cu_managed_enable_host_api(cudamanagedheap_managed_shared)
+add_test(NAME cudamanagedheap_managed_shared
+    COMMAND cudamanagedheap_managed_shared)
+set_tests_properties(cudamanagedheap_managed_shared PROPERTIES
+    RESOURCE_LOCK gpu RUN_SERIAL TRUE)
+
+# Device-local unique ownership.
+add_executable(cudamanagedheap_device_unique examples/device_unique/main.cu)
+cu_managed_configure(cudamanagedheap_device_unique)
+cu_managed_enable_host_api(cudamanagedheap_device_unique)
+add_test(NAME cudamanagedheap_device_unique
+    COMMAND cudamanagedheap_device_unique)
+set_tests_properties(cudamanagedheap_device_unique PROPERTIES
+    RESOURCE_LOCK gpu RUN_SERIAL TRUE)
+
+# Intrusive managed ownership.
+add_executable(cudamanagedheap_managed_intrusive examples/managed_intrusive/main.cu)
+cu_managed_configure(cudamanagedheap_managed_intrusive)
+cu_managed_enable_host_api(cudamanagedheap_managed_intrusive)
+add_test(NAME cudamanagedheap_managed_intrusive
+    COMMAND cudamanagedheap_managed_intrusive)
+set_tests_properties(cudamanagedheap_managed_intrusive PROPERTIES
+    RESOURCE_LOCK gpu RUN_SERIAL TRUE)
 
 # Explicit local heap instance, including device new/delete redirection.
 add_executable(cudamanagedheap_local examples/local_heap/main.cu)
@@ -309,6 +340,15 @@ cu_managed_configure(test_stl_allocator_cpu)
 cu_managed_enable_host_api(test_stl_allocator_cpu)
 gtest_discover_tests(test_stl_allocator_cpu
     TEST_PREFIX "test_stl_allocator_cpu."
+    DISCOVERY_MODE PRE_TEST)
+
+add_executable(test_managed_ptr tests/test_managed_ptr.cu)
+target_link_libraries(test_managed_ptr PRIVATE gtest_main Threads::Threads)
+cu_managed_configure(test_managed_ptr)
+cu_managed_enable_host_api(test_managed_ptr)
+gtest_discover_tests(test_managed_ptr
+    TEST_PREFIX "test_managed_ptr."
+    PROPERTIES RESOURCE_LOCK gpu RUN_SERIAL TRUE
     DISCOVERY_MODE PRE_TEST)
 
 add_executable(test_global_heap tests/test_global_heap.cu)

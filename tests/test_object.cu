@@ -106,7 +106,7 @@ TEST_F(ManagedObjectTest, HostAllocationDeviceDelete)
 
 TEST_F(ManagedObjectTest, MakeManagedHelper)
 {
-  auto object = cu_managed::make<TestObject>(23);
+  auto object = cu_managed::make_host_unique<TestObject>(23);
   ASSERT_NE(object.get(), nullptr);
   EXPECT_EQ(object->value, 23);
 

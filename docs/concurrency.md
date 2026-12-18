@@ -28,8 +28,8 @@ used concurrently through explicit APIs:
 auto local = ManagedHeap<...>::create(...);
 
 void* block = cu_managed::allocate_on(*local, bytes);
-auto object = cu_managed::make_on(*local, args...);
-// or pass local to a kernel and use allocate_array_on / make_on there
+auto object = cu_managed::make_host_unique_on(*local, args...);
+// or pass local to a kernel and use allocate_array_on / make_host_unique_on there
 ```
 
 This is the supported way to give workers private heaps today. It does not make
@@ -75,7 +75,7 @@ The global heap now records the device that initialized it. Host-facing
 `try_deallocate` reject or return null for a different current device.
 `device_heap_scope` checks that its heap belongs to the current device and
 terminates if the current device changes before restoration. `allocate_on` and
-`make_on` check the local heap's recorded device on the host.
+`make_host_unique_on` check the local heap's recorded device on the host.
 
 Raw `ManagedHeap::alloc`/`dealloc`, and device-side explicit pointers, cannot
 perform a host device check; passing a heap to a kernel on the wrong device

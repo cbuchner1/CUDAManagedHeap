@@ -13,7 +13,7 @@ host/device exception parity.
 | `host::allocate` / `host::deallocate` | throws `std::bad_alloc` | n/a | host only |
 | `device::allocate` / `device::deallocate` | n/a | traps | no (device) |
 | `allocate` / `deallocate` | throws `std::bad_alloc` | traps | no (device) |
-| `make` / `make_on` | throws `std::bad_alloc` or constructor exception | not available | host only |
+| `make_host_unique` / `make_host_unique_on` | throws `std::bad_alloc` or constructor exception | not available | host only |
 | `new` / `delete` | host `new` throws `std::bad_alloc` | device `new` traps | no (device) |
 | `ManagedHeap::alloc` / `dealloc` | raw primitive; `alloc` returns `nullptr` | raw primitive; `alloc` returns `nullptr` | caller checks |
 
@@ -48,17 +48,17 @@ Use these when failure is fatal for the operation:
 
 ```cpp
 auto* object = cu_managed::allocate(bytes);          // host throws
-auto  value  = cu_managed::make<Foo>(args);          // host-only, throws
+auto  value  = cu_managed::make_host_unique<Foo>(args); // host-only, throws
 auto* device = cu_managed::allocate_on(heap, bytes); // host throws/device traps
 ```
 
-`make` and `make_on` are host-only because they return a host
-`std::unique_ptr`. Device object construction uses `new`, which traps on
-allocation failure; there is no device `make` counterpart.
+`make_host_unique` and `make_host_unique_on` are host-only because they
+return a host `std::unique_ptr`. Device object construction uses `new`, which
+traps on allocation failure.
 
 On the host, using the global heap from a different CUDA device is a
 `std::logic_error`; `try_allocate` returns `nullptr` in that case. On the host,
-a constructor exception from `make` propagates normally. On the
+a constructor exception from `make_host_unique` propagates normally. On the
 device, constructors cannot unwind; allocation failure in `new` traps.
 
 ## `new` and `delete`

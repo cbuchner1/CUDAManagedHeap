@@ -48,8 +48,8 @@ cu_managed::allocate(bytes);
 cu_managed::deallocate(ptr);
 cu_managed::allocate_array<T>(count);
 cu_managed::deallocate_array(ptr);
-cu_managed::make<T>(...);
-cu_managed::make_on(heap, ...);
+cu_managed::make_host_unique<T>(...);
+cu_managed::make_host_unique_on(heap, ...);
 ```
 
 `allocate`/`deallocate` are the raw payload allocator behind the replacements;
@@ -109,7 +109,7 @@ the same `cu_managed::heap_t` type as the global configuration, and concurrent
 scopes are not supported. If restoring the previous heap fails, the destructor
 logs the error and calls `std::terminate()`; continuing with a dangling
 `deviceHeap` would be worse. Host `new`/`delete` are not redirected; use the
-explicit `*_on` helpers or `make_on()` on the host.
+explicit `*_on` helpers or `make_host_unique_on()` on the host.
 
 ## Concurrency limitation
 

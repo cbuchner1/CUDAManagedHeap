@@ -6,14 +6,15 @@
 - [Testing](testing.md) — presets, CTest, resource controls, sanitizer.
 - [CMake integration](cmake-integration.md) — installed targets, helpers,
   package use.
-- [Managed objects](managed-objects.md) — `Object`, `make`, host/device
-  lifetime rules.
+- [Managed objects](managed-objects.md) — `Object` and `make_host_unique`,
+  host/device lifetime rules.
 - [Pinned-stack threads](pinned-stack.md) — pinned mapped worker stacks and
   `cu_managed_main`.
 - [Global device new/delete](device-new-delete.md) — opt-in RDC replacement.
 - [Error handling](error-handling.md) — two-layer host/device contract.
 - Host-only API: `<cu_managed/host.hpp>` for plain C++ consumers.
 - [STL allocators](stl-allocators.md) — `stl_allocator` for managed element storage.
+- [Managed smart pointers](managed-smart-pointers.md) — `host_unique_ptr`, `device_unique_ptr`, `managed_shared_ptr`, `managed_weak_ptr`, `managed_intrusive_ptr`.
 - [Concurrency and scope limitations](concurrency.md) — current single-process model.
 - [Known weaknesses](../WEAKNESSES.md)
 - [Differences from the paper](../PAPER_DIFFERENCES.md)

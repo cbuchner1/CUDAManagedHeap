@@ -9,13 +9,33 @@ This is a fork of the ScatterAlloc memory heap that was modernized to also suppo
 It was modified to live in managed memory (the heap structure itself as well as the blocks it allocates).
 
 This also makes the heap usable from the host, allowing entire objects to reside in managed memory so
-they can be freely shared with the GPU, crossing host-device boundaries at will. For this to work, your
-objects need to have members decorated with \_\_host\_\_ \_\_device\_\_ and need to provide custom new and delete
-allocators that place the objects themselves on the managed heap.
+they can be shared with the GPU. Code that touches an object from the device must be decorated with
+`__host__ __device__`. `cu_managed::Object` provides the class-specific `new`/`delete` path for
+objects that need device allocation, while the host and smart-pointer helpers below provide
+ownership without per-class allocators.
 
 The allocate() and deallocate() helpers can also be called by host code. System wide atomics are used
 in CUDA code to allow the CPU and GPU access the heap concurrently. The host side uses operations
-from the \<atomic\> header.
+from the \<atomic\> header. `<cu_managed/stl_allocator.hpp>` supplies an STL allocator for container
+element storage on the managed heap.
+
+### Managed smart pointers
+
+`<cu_managed/managed_ptr.cuh>` adds standard-library-style ownership helpers for managed objects:
+
+- `cu_managed::host_unique_ptr` / `make_host_unique` — host-owned unique access to a managed object;
+  the device may use `get()`, but does not own or delete it.
+- `cu_managed::device_unique_ptr` / `make_device_unique` — device-local unique ownership; the object
+  is created, used, and destroyed on the device. There is intentionally no host/device ownership
+  handoff.
+- `cu_managed::managed_shared_ptr` / `make_managed_shared` — shared ownership with a control block in
+  managed memory and system-scope reference counting, so host and device copies can be released
+  concurrently.
+- `cu_managed::managed_weak_ptr` — weak observation of a shared managed object.
+- `cu_managed::managed_intrusive_ptr` / `make_managed_intrusive` — intrusive ownership for types
+  deriving from `cu_managed::managed_ref_counted`.
+
+See [Managed smart pointers](docs/managed-smart-pointers.md) for requirements and lifetime rules.
 
 See [PAPER_DIFFERENCES.md](PAPER_DIFFERENCES.md) for where this implementation differs from the
 ScatterAlloc paper and which differences were inherited from the HZDR fork.
@@ -65,9 +85,10 @@ Detailed documentation is split by topic:
 - [Testing](docs/testing.md)
 - [CMake integration](docs/cmake-integration.md)
 - [Managed objects](docs/managed-objects.md)
+- [Managed smart pointers](docs/managed-smart-pointers.md)
 - [Pinned-stack threads](docs/pinned-stack.md)
 - [Global device new/delete](docs/device-new-delete.md)
-- Host-only consumer API: `<cu_managed/host.hpp>`; call `cu_managed_configure()` before `cu_managed_enable_host_api()`
+- [Host-only consumer API](docs/cmake-integration.md): `<cu_managed/host.hpp>`; call `cu_managed_configure()` before `cu_managed_enable_host_api()`
 - [Known weaknesses](WEAKNESSES.md)
 - [Differences from the paper](PAPER_DIFFERENCES.md)
 - [Documentation index](docs/README.md)
@@ -89,7 +110,10 @@ installation.
 - Integration example: explicit `heap_scope` + `run_on_pinned_stack` + `Object`-derived container: [examples/integration/main.cu](examples/integration/main.cu)
 - Local heap instance (managed heap object, explicit device pointer): [examples/local_heap/main.cu](examples/local_heap/main.cu)
 - `cu_managed_main` convenience header: [examples/managed_main/main.cu](examples/managed_main/main.cu)
-- `make()` host-side helper: [examples/make/main.cu](examples/make/main.cu)
+- Host-owned unique pointer: [examples/host_unique/main.cu](examples/host_unique/main.cu)
+- Device-local unique ownership: [examples/device_unique/main.cu](examples/device_unique/main.cu)
+- Shared and weak smart pointers: [examples/managed_shared/main.cu](examples/managed_shared/main.cu)
+- Intrusive smart pointers: [examples/managed_intrusive/main.cu](examples/managed_intrusive/main.cu)
 - STL allocator + managed container: [examples/stl_allocator/main.cu](examples/stl_allocator/main.cu)
 - Multi-translation-unit device `new`/`delete`: [docs/device-new-delete.md](docs/device-new-delete.md)
 - `cu_managed::Object` inheritance: [docs/managed-objects.md](docs/managed-objects.md)

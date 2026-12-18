@@ -36,19 +36,19 @@ rejected. A derived destructor must be accessible (the example declares a
 public one). Allocation alignment follows the configured heap alignment
 (`cu_managed::heap_config::dataAlignment`, 16 bytes by default).
 
-For host-side temporary objects, `make<T>()` constructs the object in the
-global managed heap and returns an owning `std::unique_ptr`:
+For host-side temporary objects, `make_host_unique<T>()` constructs the
+object in the global managed heap and returns an owning `std::unique_ptr`:
 
 ```cpp
-auto matrix = cu_managed::make<Matrix>(64, 64);
+auto matrix = cu_managed::make_host_unique<Matrix>(64, 64);
 kernel<<<1, 1>>>(matrix.get());
 cudaDeviceSynchronize();  // matrix must outlive the kernel
 ```
 
-`make()` is host-only and requires an active global heap. It always uses the
-process-wide `cu_managed::hostHeap`. For an explicitly owned local heap, use
-`make_on(heap, args...)`, which returns a `unique_ptr` whose deleter returns the
-object to that heap instance. `make_on()` and the local heap type require a CUDA
+`make_host_unique()` is host-only and requires an active global heap. It always uses the
+process-wide global managed heap. For an explicitly owned local heap, use
+`make_host_unique_on(heap, args...)`, which returns a `unique_ptr` whose deleter returns the
+object to that heap instance. `make_host_unique_on()` and the local heap type require a CUDA
 translation unit; plain C++ code should use the global `cu_managed::host` API
 instead.
 
@@ -80,7 +80,7 @@ member allocations.
   from the object allocation mechanism; use the existing launch-wrapper
   workaround where needed.
 
-`make()` is host-only and cannot replace device-side `new`.
+`make_host_unique()` is host-only and cannot replace device-side `new`.
 
 ## Virtual functions and vtables
 
@@ -97,7 +97,7 @@ Consequences:
   on the CPU.
 - CUDA also disallows passing an object of a class with virtual functions by
   value as an argument to a `__global__` function.
-- `make()` constructs on the host, so it cannot be used to create an
+- `make_host_unique()` constructs on the host, so it cannot be used to create an
   object that is intended to perform virtual calls on the device.
 
 For objects that cross the host/device boundary, prefer non-virtual
@@ -109,14 +109,14 @@ See the CUDA Programming Guide's
 section for the toolchain rules.
 
 A dedicated helper example is
-[`examples/make/main.cu`](../examples/make/main.cu):
+[`examples/host_unique/main.cu`](../examples/host_unique/main.cu):
 
 ```sh
-cmake --build --preset nvcc --target cudamanagedheap_make
-./build/nvcc/cudamanagedheap_make
+cmake --build --preset nvcc --target cudamanagedheap_host_unique
+./build/nvcc/cudamanagedheap_host_unique
 
-cmake --build --preset clang --target cudamanagedheap_make
-./build/clang/cudamanagedheap_make
+cmake --build --preset clang --target cudamanagedheap_host_unique
+./build/clang/cudamanagedheap_host_unique
 ```
 
 The complete inheritance example is

@@ -1,6 +1,6 @@
 // Local-heap example: one explicitly owned ManagedHeap instance instead of the
 // process-wide heap. It demonstrates the explicit-heap allocate/deallocate
-// helpers, constructed arrays, make_on(), and temporarily redirecting device
+// helpers, constructed arrays, make_host_unique_on(), and temporarily redirecting device
 // new/delete to the local heap.
 
 #include <cu_managed/global_heap.cuh>
@@ -108,10 +108,10 @@ int main()
     std::printf("\n");
     cudaFree(output);
 
-    // Host-side object construction in the local heap. make_on() uses the
+    // Host-side object construction in the local heap. make_host_unique_on() uses the
     // supplied heap for both allocation and the unique_ptr deleter.
     {
-      auto point = cu_managed::make_on<ManagedPoint>(*heap_p, 3, 4);
+      auto point = cu_managed::make_host_unique_on<ManagedPoint>(*heap_p, 3, 4);
       std::printf("point from local heap: %d %d\n", point->x, point->y);
     }
 

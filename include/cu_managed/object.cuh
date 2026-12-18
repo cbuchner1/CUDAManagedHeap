@@ -15,6 +15,15 @@ namespace cu_managed
 }
 #endif
 
+#if !defined(__CUDACC__)
+#ifndef __host__
+#define __host__
+#endif
+#ifndef __device__
+#define __device__
+#endif
+#endif
+
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -142,18 +151,23 @@ namespace cu_managed
     }
   };
 
-#if defined(__CUDACC__)
+  template<class T, class Heap>
+  using host_unique_ptr_on = std::unique_ptr<T, heap_deleter<T, Heap>>;
+
   template<class T>
-  struct managed_deleter
+  struct host_unique_deleter
   {
     __host__ void operator()(T* ptr) const noexcept
     {
       if(ptr == nullptr)
         return;
       ptr->~T();
-      cu_managed::deallocate(ptr);
+      cu_managed::host::deallocate(ptr);
     }
   };
+
+  template<class T>
+  using host_unique_ptr = std::unique_ptr<T, host_unique_deleter<T>>;
 
   /**
    * Construct a host-visible object in the global managed heap. The returned
@@ -161,7 +175,7 @@ namespace cu_managed
    * uses it. Device code cannot call this helper.
    */
   template<class T, class... Args>
-  __host__ std::unique_ptr<T, managed_deleter<T>> make(Args&&... args)
+  __host__ host_unique_ptr<T> make_host_unique(Args&&... args)
   {
     static_assert(alignof(T) <= heap_config::dataAlignment,
                   "T requires more alignment than the managed heap provides");
@@ -171,14 +185,15 @@ namespace cu_managed
     if(!cu_managed::host::heapInitialized())
       throw std::bad_alloc();
 
-    void* memory = cu_managed::host::allocate(static_cast<std::uint32_t>(sizeof(T)));
+    void* memory = cu_managed::host::allocate(
+        static_cast<std::uint32_t>(sizeof(T)));
     if(memory == nullptr)
       throw std::bad_alloc();
 
     try
     {
       T* object = ::new(memory) T(std::forward<Args>(args)...);
-      return std::unique_ptr<T, managed_deleter<T>>(object);
+      return host_unique_ptr<T>(object);
     }
     catch(...)
     {
@@ -187,14 +202,14 @@ namespace cu_managed
     }
   }
 
+#if defined(__CUDACC__)
   /**
    * Construct a host-visible object in an explicitly supplied heap instance.
-   * Use this with a local heap created by the application; make() is
-   * hard-wired to the process-wide managed host heap.
+   * Use this with a local heap created by the application.
    */
   template<class T, class Heap, class... Args>
-  __host__ std::unique_ptr<T, heap_deleter<T, Heap>>
-  make_on(Heap& heap, Args&&... args)
+  __host__ host_unique_ptr_on<T, Heap>
+  make_host_unique_on(Heap& heap, Args&&... args)
   {
     static_assert(alignof(T) <= heap_config::dataAlignment,
                   "T requires more alignment than the managed heap provides");
@@ -203,7 +218,8 @@ namespace cu_managed
       throw std::bad_alloc();
     if(heap.device() != detail::currentDevice())
       throw std::logic_error(
-          "cu_managed::make_on: the heap belongs to a different CUDA device");
+          "cu_managed::make_host_unique_on: the heap belongs to a "
+          "different CUDA device");
 
     void* memory = heap.alloc(sizeof(T));
     if(memory == nullptr)
@@ -212,7 +228,7 @@ namespace cu_managed
     try
     {
       T* object = ::new(memory) T(std::forward<Args>(args)...);
-      return std::unique_ptr<T, heap_deleter<T, Heap>>(
+      return host_unique_ptr_on<T, Heap>(
           object, heap_deleter<T, Heap>{&heap});
     }
     catch(...)
@@ -222,6 +238,7 @@ namespace cu_managed
     }
   }
 #endif
+
 
 
 }

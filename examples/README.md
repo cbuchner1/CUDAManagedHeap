@@ -6,8 +6,11 @@ Each example lives in its own subdirectory with a single entry translation unit
 - [`integration/main.cu`](integration/main.cu) — explicit global `heap_scope`,
   `run_on_pinned_stack`, an `Object`-derived container, and device `new`/`delete`.
 - [`local_heap/main.cu`](local_heap/main.cu) — an explicitly owned local heap,
-  `*_on` helpers, `make_on`, and `device_heap_scope`.
-- [`make/main.cu`](make/main.cu) — `make()` host-side construction.
+  `*_on` helpers, `make_host_unique_on`, and `device_heap_scope`.
+- [`host_unique/main.cu`](host_unique/main.cu) — `make_host_unique()` host-side construction.
+- [`device_unique/main.cu`](device_unique/main.cu) — `make_device_unique()` device-local ownership.
+- [`managed_shared/main.cu`](managed_shared/main.cu) — shared and weak managed pointers with host/device reference counting.
+- [`managed_intrusive/main.cu`](managed_intrusive/main.cu) — intrusive managed ownership on host and device.
 - [`newdelete/main.cu`](newdelete/main.cu) — multi-TU global device
   `new`/`delete`.
 - [`stl_allocator/main.cu`](stl_allocator/main.cu) — standard containers backed

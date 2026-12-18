@@ -1,5 +1,6 @@
 #include <cu_managed/global_heap.cuh>
 #include <cu_managed/heap.cuh>
+#include <cu_managed/object.cuh>
 
 #include <cuda_runtime.h>
 #include <gtest/gtest.h>
@@ -103,4 +104,12 @@ TEST_F(LocalHeapTest, DeviceArrayOnLocalHeap)
   for(int i = 0; i < count; ++i)
     EXPECT_EQ(output[i], i * 2);
   cudaFree(output);
+}
+
+TEST_F(LocalHeapTest, HostUniqueOnLocalHeap)
+{
+  cu_managed::host_unique_ptr_on<LocalObject, LocalHeap> object =
+      cu_managed::make_host_unique_on<LocalObject>(*heap_, 45);
+  ASSERT_TRUE(object);
+  EXPECT_EQ(object->value, 45);
 }

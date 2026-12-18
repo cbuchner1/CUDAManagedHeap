@@ -167,7 +167,7 @@ pinned-stack `TestVector` as kernel input and a pinned-stack output pointer.
 - **No deep or recursive GPU stack use.** Zero-copy stack accesses are a poor
   fit for stack-heavy device code.
 
-For ordinary host/device data sharing, use `cu_managed::make()` or an
+For ordinary host/device data sharing, use `cu_managed::make_host_unique()` or an
 explicit managed frame instead.
 
 ---
