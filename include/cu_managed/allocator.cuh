@@ -429,11 +429,37 @@ namespace GPUTools
     __host__ __device__ inline void* tryUsePage(uint page, uint chunksize)
     {
       void* chunk_ptr = NULL;
-      // A page with a count of at least pagesize is being reset.
-      if(SWatomicLoad(&_ptes[page].count) >= pagesize)
+      // Reserve one fill slot with a CAS loop. The count field doubles as the
+      // page-format/reset lock (set to pagesize), so a blind atomicAdd can
+      // race with a formatter/resetter and lose or corrupt the reservation.
+      uint filllevel = 0;
+      for(;;)
+      {
+        const uint count = SWatomicLoad((uint*)&_ptes[page].count);
+        if(count >= pagesize)
+          return NULL;
+        if(SWatomicLoad(&_ptes[page].chunksize) !=
+           static_cast<chunk_size_t>(chunksize))
+          return NULL;
+        const uint old = SWatomicCAS((uint*)&_ptes[page].count,
+                                     count, count + 1u);
+        if(old == count)
+        {
+          filllevel = count;
+          break;
+        }
+      }
+      // A page reset/format cannot run while our reservation is held, but
+      // recheck the format in case a previous operation completed between the
+      // initial probe and the successful CAS.
+      if(SWatomicLoad(&_ptes[page].chunksize) !=
+         static_cast<chunk_size_t>(chunksize))
+      {
+        SWatomicSub((uint*)&_ptes[page].count, 1u);
+        if(resetfreedpages)
+          resetPageIfEmpty(page);
         return NULL;
-      //increase the fill level
-      uint filllevel = SWatomicAdd((uint*)&(_ptes[page].count), 1u);
+      }
       //recheck chunk size (it could be that the page got freed in the meanwhile...)
       if(!resetfreedpages || SWatomicLoad(&_ptes[page].chunksize) == chunksize)
       {
