@@ -1,6 +1,11 @@
 Change Log / Release Log for CUDAManagedHeap
 ============================================
 
+**Version 0.6.2 — 2026-12-19**
+
+- Add move-only `managed_raw_allocation` RAII ownership for provenance-aware raw allocations.
+- Add `make_managed_raw_allocation<Fallback>(bytes, alignment)` and retain the recorded allocation source across heap lifetime changes.
+
 **Version 0.6.1 — 2026-12-19**
 
 - Make `deallocate_raw` inline so multi-translation-unit RDC/device-link builds do not produce duplicate definitions.

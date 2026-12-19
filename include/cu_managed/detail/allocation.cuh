@@ -179,4 +179,107 @@ namespace cu_managed
       cu_managed::host::deallocate(allocation.pointer);
 #endif
   }
+
+  // RAII owner for a raw allocation. It keeps the provenance record and
+  // releases through deallocate_raw when it goes out of scope.
+  class managed_raw_allocation
+  {
+  public:
+    __host__ __device__ managed_raw_allocation() noexcept {}
+
+    __host__ __device__ explicit managed_raw_allocation(
+        raw_allocation allocation) noexcept
+        : allocation_(allocation)
+    {
+    }
+
+    managed_raw_allocation(const managed_raw_allocation&) = delete;
+    managed_raw_allocation& operator=(const managed_raw_allocation&) = delete;
+
+    __host__ __device__ managed_raw_allocation(
+        managed_raw_allocation&& other) noexcept
+        : allocation_(other.allocation_)
+    {
+      other.allocation_ = {};
+    }
+
+    __host__ __device__ managed_raw_allocation& operator=(
+        managed_raw_allocation&& other) noexcept
+    {
+      if(this != &other)
+      {
+        reset();
+        allocation_ = other.allocation_;
+        other.allocation_ = {};
+      }
+      return *this;
+    }
+
+    __host__ __device__ ~managed_raw_allocation()
+    {
+      reset();
+    }
+
+    __host__ __device__ void* get() const noexcept
+    {
+      return allocation_.pointer;
+    }
+
+    __host__ __device__ allocation_source source() const noexcept
+    {
+      return allocation_.source;
+    }
+
+    __host__ __device__ explicit operator bool() const noexcept
+    {
+      return allocation_.pointer != nullptr;
+    }
+
+    __host__ __device__ raw_allocation release() noexcept
+    {
+      raw_allocation result = allocation_;
+      allocation_ = {};
+      return result;
+    }
+
+    // Adopt a different allocation, releasing the old one first. If the
+    // pointer is unchanged, only the recorded source is updated; pointer and
+    // source must describe the same allocation.
+    __host__ __device__ void reset(raw_allocation allocation) noexcept
+    {
+      if(allocation_.pointer == allocation.pointer)
+      {
+        allocation_ = allocation;
+        return;
+      }
+      reset();
+      allocation_ = allocation;
+    }
+
+    __host__ __device__ void reset() noexcept
+    {
+      if(allocation_.pointer != nullptr)
+      {
+        deallocate_raw(allocation_);
+        allocation_ = {};
+      }
+    }
+
+    __host__ __device__ void swap(managed_raw_allocation& other) noexcept
+    {
+      raw_allocation allocation = allocation_;
+      allocation_ = other.allocation_;
+      other.allocation_ = allocation;
+    }
+
+  private:
+    raw_allocation allocation_;
+  };
+
+  template<allocation_fallback Fallback = allocation_fallback::host_malloc>
+  __host__ __device__ managed_raw_allocation make_managed_raw_allocation(
+      std::size_t bytes, std::size_t alignment = 1)
+  {
+    return managed_raw_allocation(allocate_raw<Fallback>(bytes, alignment));
+  }
 } // namespace cu_managed

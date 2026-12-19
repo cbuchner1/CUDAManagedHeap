@@ -12,6 +12,7 @@
 #include <limits>
 #include <new>
 #include <type_traits>
+#include <utility>
 
 #if !defined(__CUDACC__)
 #ifndef __host__
@@ -39,9 +40,8 @@ namespace cu_managed
     managed_raw_array& operator=(const managed_raw_array&) = delete;
 
     __host__ __device__ managed_raw_array(managed_raw_array&& other) noexcept
-        : allocation_(other.allocation_), size_(other.size_)
+        : allocation_(std::move(other.allocation_)), size_(other.size_)
     {
-      other.allocation_ = {};
       other.size_ = 0;
     }
 
@@ -50,10 +50,8 @@ namespace cu_managed
     {
       if(this != &other)
       {
-        reset();
-        allocation_ = other.allocation_;
+        allocation_ = std::move(other.allocation_);
         size_ = other.size_;
-        other.allocation_ = {};
         other.size_ = 0;
       }
       return *this;
@@ -66,44 +64,36 @@ namespace cu_managed
 
     __host__ __device__ T* data() noexcept
     {
-      return static_cast<T*>(allocation_.pointer);
+      return static_cast<T*>(allocation_.get());
     }
 
     __host__ __device__ const T* data() const noexcept
     {
-      return static_cast<const T*>(allocation_.pointer);
+      return static_cast<const T*>(allocation_.get());
     }
 
     __host__ __device__ std::size_t size() const noexcept { return size_; }
     __host__ __device__ bool empty() const noexcept { return size_ == 0; }
     __host__ __device__ explicit operator bool() const noexcept
     {
-      return allocation_.pointer != nullptr;
+      return static_cast<bool>(allocation_);
     }
 
     __host__ __device__ raw_allocation release() noexcept
     {
-      raw_allocation result = allocation_;
-      allocation_ = {};
       size_ = 0;
-      return result;
+      return allocation_.release();
     }
 
     __host__ __device__ void reset() noexcept
     {
-      if(allocation_.pointer != nullptr)
-      {
-        deallocate_raw(allocation_);
-        allocation_ = {};
-      }
+      allocation_.reset();
       size_ = 0;
     }
 
     __host__ __device__ void swap(managed_raw_array& other) noexcept
     {
-      raw_allocation allocation = allocation_;
-      allocation_ = other.allocation_;
-      other.allocation_ = allocation;
+      allocation_.swap(other.allocation_);
       std::size_t size = size_;
       size_ = other.size_;
       other.size_ = size;
@@ -128,11 +118,12 @@ namespace cu_managed
 #endif
       }
 
-      allocation_ = allocate_raw<Fallback>(count * sizeof(T), alignof(T));
+      allocation_.reset(allocate_raw<Fallback>(
+          count * sizeof(T), alignof(T)));
       size_ = count;
     }
 
-    raw_allocation allocation_;
+    managed_raw_allocation allocation_;
     std::size_t size_ = 0;
   };
 

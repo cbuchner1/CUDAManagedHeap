@@ -140,6 +140,16 @@ namespace
     cu_managed::destroy_at(throwing_destination);
   }
 
+  __global__ void device_raii_allocation(int* out)
+  {
+    auto owner = cu_managed::make_managed_raw_allocation<
+        cu_managed::allocation_fallback::none>(sizeof(int));
+    int* value = static_cast<int*>(owner.get());
+    cu_managed::construct_at(value, 95);
+    out[0] = *value;
+    cu_managed::destroy_at(value);
+  }
+
   __global__ void device_raw_handle(int* out)
   {
     auto allocation =
@@ -217,6 +227,58 @@ TEST(MemoryHelpers, LifetimeAndAllocationFallback)
   EXPECT_EQ(throwing_source.value, 31);
   cu_managed::destroy_at(throwing_destination);
 
+  auto allocation_owner = cu_managed::make_managed_raw_allocation<
+      cu_managed::allocation_fallback::host_malloc>(sizeof(int));
+  ASSERT_TRUE(allocation_owner);
+  EXPECT_EQ(allocation_owner.source(),
+            cu_managed::allocation_source::host_malloc);
+  int* allocation_value =
+      static_cast<int*>(allocation_owner.get());
+  cu_managed::construct_at(allocation_value, 71);
+  EXPECT_EQ(*allocation_value, 71);
+  auto moved_owner = std::move(allocation_owner);
+  EXPECT_FALSE(allocation_owner);
+  EXPECT_EQ(moved_owner.get(), allocation_value);
+  cu_managed::destroy_at(allocation_value);
+  auto released_owner = moved_owner.release();
+  EXPECT_FALSE(moved_owner);
+  EXPECT_EQ(released_owner.source,
+            cu_managed::allocation_source::host_malloc);
+  cu_managed::deallocate_raw(released_owner);
+
+  auto reset_owner = cu_managed::make_managed_raw_allocation<
+      cu_managed::allocation_fallback::host_malloc>(sizeof(int));
+  auto replacement = cu_managed::allocate_raw<
+      cu_managed::allocation_fallback::host_malloc>(sizeof(int));
+  reset_owner.reset(replacement);
+  EXPECT_EQ(reset_owner.get(), replacement.get());
+  EXPECT_EQ(reset_owner.source(), replacement.source);
+
+  auto swap_first = cu_managed::make_managed_raw_allocation<
+      cu_managed::allocation_fallback::host_malloc>(sizeof(int));
+  auto swap_second = cu_managed::make_managed_raw_allocation<
+      cu_managed::allocation_fallback::host_malloc>(2 * sizeof(int));
+  void* swap_first_pointer = swap_first.get();
+  void* swap_second_pointer = swap_second.get();
+  swap_first.swap(swap_second);
+  EXPECT_EQ(swap_first.get(), swap_second_pointer);
+  EXPECT_EQ(swap_second.get(), swap_first_pointer);
+
+  auto assign_target = cu_managed::make_managed_raw_allocation<
+      cu_managed::allocation_fallback::host_malloc>(sizeof(int));
+  auto assign_source = cu_managed::make_managed_raw_allocation<
+      cu_managed::allocation_fallback::host_malloc>(2 * sizeof(int));
+  void* assign_source_pointer = assign_source.get();
+  assign_target = std::move(assign_source);
+  EXPECT_EQ(assign_target.get(), assign_source_pointer);
+  EXPECT_FALSE(assign_source);
+
+  auto cross_owner = cu_managed::make_managed_raw_allocation<
+      cu_managed::allocation_fallback::host_malloc>(sizeof(int));
+  ASSERT_TRUE(cross_owner);
+  EXPECT_EQ(cross_owner.source(),
+            cu_managed::allocation_source::host_malloc);
+
   auto fallback_array =
       cu_managed::make_managed_raw_array<int,
           cu_managed::allocation_fallback::host_malloc>(3);
@@ -245,12 +307,14 @@ TEST(MemoryHelpers, LifetimeAndAllocationFallback)
 
   if(!cu_managed::host::available())
   {
+    cross_owner.reset();
     fallback_array.reset();
     cu_managed::deallocate_raw(fallback_raw);
     return;
   }
 
   cu_managed::host::initHeap(8U * 1024U * 1024U);
+  cross_owner.reset();
   fallback_array.reset();
   cu_managed::deallocate_raw(fallback_raw);
 
@@ -334,6 +398,10 @@ TEST(MemoryHelpers, LifetimeAndAllocationFallback)
   device_raw_handle<<<1, 1>>>(out);
   ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
   EXPECT_EQ(out[0], 93);
+
+  device_raii_allocation<<<1, 1>>>(out);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+  EXPECT_EQ(out[0], 95);
 
   int* checks = nullptr;
   ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&checks), 6 * sizeof(int)),

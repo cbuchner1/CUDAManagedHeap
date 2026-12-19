@@ -48,8 +48,8 @@ See [Managed smart pointers](docs/managed-smart-pointers.md) for requirements, a
   address-ordered `dual_system_lock`.
 - `<cu_managed/memory>` — `construct_at`, `default_construct_at`, `destroy_at`,
   `destroy_range`, `relocate_construct`, explicit-fallback raw allocation,
-  provenance-aware `raw_allocation`, runtime shared/raw arrays, and
-  `is_heap_aligned_v<T>`.
+  provenance-aware `raw_allocation`, RAII `managed_raw_allocation`, runtime
+  shared/raw arrays, and `is_heap_aligned_v<T>`.
 
 See [Memory utilities](docs/memory-utilities.md) and
 [Synchronization](docs/synchronization.md).

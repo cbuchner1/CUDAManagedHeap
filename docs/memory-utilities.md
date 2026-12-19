@@ -32,6 +32,7 @@ All are `__host__ __device__`.
 | Host-only, managed heap with malloc fallback | `host::allocate_or_malloc` |
 | Host/device, explicit fallback policy | `allocate_bytes<allocation_fallback>` |
 | Host/device, track the source for release | `allocate_raw` / `raw_allocation` |
+| RAII owner for raw bytes | `managed_raw_allocation` / `make_managed_raw_allocation` |
 | Raw bytes, non-throwing host layer | `try_allocate` / `try_deallocate` |
 | Raw element storage with a runtime count | `allocate_raw_array` / `deallocate_raw_array` |
 | RAII raw element storage | `managed_raw_array<T, fallback>` |
@@ -75,6 +76,18 @@ auto allocation =
 cu_managed::deallocate_raw(allocation);
 ```
 
+`managed_raw_allocation` is a move-only RAII owner of a `raw_allocation`. Its
+destructor releases through the recorded source; `release()` transfers the
+`raw_allocation` to the caller. This is the recommended owner when a raw
+allocation may cross heap initialization or destruction.
+
+A host-malloc-backed owner must be destroyed on the host: `deallocate_raw`
+traps if a `host_malloc` allocation reaches the device path. Do not move such
+an owner across the host/device boundary. `reset(raw_allocation)` releases a
+different allocation before adopting the new one; if the pointer is unchanged,
+it only updates the recorded source, so pointer/source pairs must describe the
+same allocation.
+
 `raw_allocation` records whether the pointer came from the managed heap or from
 host allocation. `deallocate_raw` uses that record rather than the current heap
 state, so a host-fallback allocation can still be released after the heap is
@@ -100,9 +113,13 @@ cu_managed::construct_at(storage.data(), 42);
 cu_managed::destroy_range(storage.data(), storage.data() + storage.size());
 ```
 
+`managed_raw_allocation` owns raw bytes; use `managed_raw_array<T, fallback>`
+when the allocation is typed element storage with a runtime count.
+
 `managed_raw_array<T, allocation_fallback>` is a move-only unique owner of
-uninitialized storage. It provides `data()`, `size()`, `empty()`, `release()`,
-`reset()`, and `swap()`. The default policy is `allocation_fallback::none`
+uninitialized storage and delegates its lifetime to `managed_raw_allocation`.
+It provides `data()`, `size()`, `empty()`, `release()`, `reset()`, and
+`swap()`. The default policy is `allocation_fallback::none`
 (strict managed heap); use `managed_raw_array<T, allocation_fallback::host_malloc>`
 for the same host fallback as `allocate_raw<host_malloc>`. It passes `alignof(T)`
 to the raw allocator, so over-aligned host fallback storage uses aligned host
