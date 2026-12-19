@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: MIT
+#
+# Copyright (C) 2026 Christian Buchner
+
+name: DCO
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  signoff:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify Signed-off-by
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          for rev in "$BASE_SHA" "$HEAD_SHA"; do
+            if ! git cat-file -e "$rev^{commit}"; then
+              echo "::error::Missing commit $rev in the checkout"
+              exit 2
+            fi
+          done
+          status=0
+          commits="$(git rev-list --no-merges "$BASE_SHA..$HEAD_SHA")"
+          while IFS= read -r commit; do
+            if [ -z "$commit" ]; then
+              continue
+            fi
+            if ! git log -1 --format=%B "$commit" | grep -Eq '^Signed-off-by: .*<.*>$'; then
+              echo "::error::Commit $commit is missing a Signed-off-by line"
+              status=1
+            fi
+          done <<< "$commits"
+          exit "$status"

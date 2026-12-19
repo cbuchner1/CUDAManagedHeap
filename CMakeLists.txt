@@ -12,7 +12,9 @@ if(NOT CMAKE_CUDA_COMPILER)
 endif()
 
 # CUDA specific settings
-set(CMAKE_CUDA_ARCHITECTURES 70)
+if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
+  set(CMAKE_CUDA_ARCHITECTURES 70 CACHE STRING "CUDA architectures for CUDAManagedHeap")
+endif()
 
 # use RelWithDebInfo build type
 set(CMAKE_BUILD_TYPE RelWithDebInfo)
@@ -117,6 +119,7 @@ install(FILES
     ${CMAKE_CURRENT_BINARY_DIR}/cu_managedConfig.cmake
     ${CMAKE_CURRENT_BINARY_DIR}/cu_managedConfigVersion.cmake
     DESTINATION ${CMH_PACKAGE_INSTALL_DIR})
+install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/cu_managed)
 
 # Also make a build-tree package usable via find_package(cu_managed).
 export(EXPORT cu_managedTargets
@@ -130,19 +133,26 @@ configure_file(src/host_api.cu
 configure_file(cmake/cu_managed_heap_config.hpp.in
     ${CMAKE_CURRENT_BINARY_DIR}/cu_managed_heap_config.hpp.in COPYONLY)
 
-include(FetchContent)
-FetchContent_Declare(
-    googletest
-    URL https://github.com/google/googletest/archive/refs/heads/main.zip
-    DOWNLOAD_EXTRACT_TIMESTAMP true
-)
-set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
-set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
-FetchContent_MakeAvailable(googletest)
-include(GoogleTest)
-find_package(Threads REQUIRED)
+include(CTest)
+option(CUDAMANAGEDHEAP_BUILD_TESTS
+    "Build CUDAManagedHeap tests" ${BUILD_TESTING})
+option(CUDAMANAGEDHEAP_BUILD_EXAMPLES
+    "Build CUDAManagedHeap examples" ON)
 
-enable_testing()
+if(CUDAMANAGEDHEAP_BUILD_TESTS AND
+   CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  include(FetchContent)
+  FetchContent_Declare(
+      googletest
+      URL https://github.com/google/googletest/archive/refs/tags/v1.18.0.zip
+      URL_HASH SHA256=63b9c77751a5b8f492486005f67533fdc58682b67476fcb91650be5958d5195a
+      DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+  set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+  set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+  set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
+  FetchContent_MakeAvailable(googletest)
+  include(GoogleTest)
+  find_package(Threads REQUIRED)
 
 # Build the test suite once per heap configuration. Each target gets its own
 # generated <cu_managed/heap_config.hpp>; the test source reads the single
@@ -181,8 +191,10 @@ add_managedheap_test(test_managedheap_ab1_rs4    16384 0x10 1 4  2 true true)
 add_managedheap_test(test_managedheap_ab1_wf1    16384 0x10 1 16 1 true true)
 add_managedheap_test(test_managedheap_rs4_wf1    16384 0x10 8 4  1 true true)
 add_managedheap_test(test_managedheap_ab16     16384 0x10 16 32 2 true true)
+endif()
 
-
+if(CUDAMANAGEDHEAP_BUILD_EXAMPLES AND
+   CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 add_executable(cudamanagedheap_integration examples/integration/main.cu)
 # Explicit global heap ownership, pinned stack, Object, and device new/delete.
 cu_managed_enable_global_heap(cudamanagedheap_integration)
@@ -290,6 +302,10 @@ set_tests_properties(cudamanagedheap_managed_array PROPERTIES
 # Demonstrates the cu_managed_main convenience header (pinned-stack worker).
 add_executable(cudamanagedheap_managed_main examples/managed_main/main.cu)
 cu_managed_enable_managed_objects(cudamanagedheap_managed_main)
+endif()
+
+if(CUDAMANAGEDHEAP_BUILD_TESTS AND
+   CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 add_test(NAME cu_managed_install_consumer
     COMMAND ${CMAKE_COMMAND}
         -DHEAP_BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}
@@ -472,3 +488,4 @@ gtest_discover_tests(test_cudamanagedheap_newdelete_arrays
     TEST_PREFIX "test_cudamanagedheap_newdelete_arrays."
     PROPERTIES RESOURCE_LOCK gpu RUN_SERIAL TRUE
     DISCOVERY_MODE PRE_TEST)
+endif()

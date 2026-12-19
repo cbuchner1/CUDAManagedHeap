@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: MIT
+#
+# Copyright (C) 2026 Christian Buchner
+
+# Doxygen input for the Sphinx/Breathe API reference. Run from the repository
+# root: doxygen docs/Doxyfile
+
+PROJECT_NAME           = "CUDAManagedHeap"
+PROJECT_NUMBER         = "0.6.3"
+OUTPUT_DIRECTORY       = build/docs/doxygen
+CREATE_SUBDIRS         = NO
+OUTPUT_LANGUAGE        = English
+FULL_PATH_NAMES        = NO
+STRIP_FROM_PATH        = build/docs/doxygen-input
+TAB_SIZE               = 2
+MARKDOWN_SUPPORT       = YES
+JAVADOC_AUTOBRIEF      = YES
+
+INPUT                  = build/docs/doxygen-input
+FILE_PATTERNS          = *
+RECURSIVE              = YES
+EXCLUDE_SYMBOLS        = cu_managed::detail::* CU_MANAGED_REPLACE_DEVICE_NEW_DELETE
+EXCLUDE_PATTERNS       = */detail/*
+EXTRACT_ALL            = YES
+EXTRACT_PRIVATE        = NO
+EXTRACT_PACKAGE        = NO
+EXTRACT_STATIC         = NO
+EXTRACT_LOCAL_CLASSES  = NO
+EXTRACT_ANON_NSPACES   = NO
+HIDE_UNDOC_MEMBERS     = NO
+HIDE_UNDOC_CLASSES     = NO
+WARN_IF_UNDOCUMENTED   = YES
+WARN_IF_DOC_ERROR      = YES
+WARN_AS_ERROR          = NO
+WARN_LOGFILE           = build/docs/doxygen-warnings.log
+
+PREDEFINED             = __host__= __device__= __global__= __shared__= \
+                         __constant__= __managed__= __restrict__=
+ENABLE_PREPROCESSING   = YES
+MACRO_EXPANSION        = YES
+SEARCH_INCLUDES        = NO
+EXTENSION_MAPPING      = cu=C++ cuh=C++ hpp=C++ h=C++
+
+GENERATE_HTML          = NO
+GENERATE_LATEX         = NO
+GENERATE_XML           = YES
+XML_OUTPUT             = xml
+XML_PROGRAMLISTING     = NO
+SHOW_FILES             = NO
+SHOW_INCLUDE_FILES     = NO
+SHOW_NAMESPACES        = YES
+SORT_MEMBER_DOCS       = YES
+SORT_BRIEF_DOCS        = YES
+BUILTIN_STL_SUPPORT    = YES
+TYPEDEF_HIDES_STRUCT   = NO

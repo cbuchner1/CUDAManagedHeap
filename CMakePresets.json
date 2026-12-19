@@ -14,7 +14,10 @@
         "CMAKE_C_COMPILER": "clang",
         "CMAKE_CXX_COMPILER": "clang++",
         "CMAKE_CUDA_COMPILER": "clang++",
-        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_CUDA_ARCHITECTURES": "70",
+        "CUDAMANAGEDHEAP_BUILD_TESTS": "ON",
+        "CUDAMANAGEDHEAP_BUILD_EXAMPLES": "ON"
       }
     },
     {
@@ -26,7 +29,10 @@
         "CMAKE_CXX_COMPILER": "clang++",
         "CMAKE_CUDA_COMPILER": "nvcc",
         "CMAKE_CUDA_HOST_COMPILER": "g++",
-        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_CUDA_ARCHITECTURES": "70",
+        "CUDAMANAGEDHEAP_BUILD_TESTS": "ON",
+        "CUDAMANAGEDHEAP_BUILD_EXAMPLES": "ON"
       }
     }
   ],

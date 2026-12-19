@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: MIT
+#
+# Copyright (C) 2026 Christian Buchner
+
+# Sphinx 9.x requires Python >=3.13; the docs CI currently runs Python 3.12.
+sphinx==8.2.3
+breathe==5.1.0
+myst-parser==5.2.0
+furo==2025.12.19

@@ -72,6 +72,19 @@ compute-sanitizer --tool memcheck --error-exitcode=1 \
   --gtest_filter='ManagedHeapTest.EdgeSizesAlignmentAndPatterns:ManagedHeapTest.RandomChurnOnDevice:ManagedHeapTest.CoalescingPartialWarp'
 ```
 
+## CMake options and dependencies
+
+When CUDAManagedHeap is the top-level project, tests and examples are
+controlled by:
+
+- `CUDAMANAGEDHEAP_BUILD_TESTS` — defaults to `${BUILD_TESTING}`;
+- `CUDAMANAGEDHEAP_BUILD_EXAMPLES` — defaults to `ON`.
+
+Tests and examples are not added when CUDAManagedHeap is included through
+`add_subdirectory()`; that path exposes only the library, install, and package
+rules. GoogleTest v1.18.0 is fetched by URL with a pinned SHA-256 hash, and
+GoogleMock is disabled because the tests use only GoogleTest.
+
 ## Compiler configurations
 
 The repository has two CMake presets, each with its own build directory:
@@ -102,6 +115,15 @@ cmake --build build -j"${JOBS:?set JOBS}"
 ctest --test-dir build --output-on-failure
 ```
 
+## CI and hosted runners
+
+The GitHub-hosted runners do not have a GPU, so the CUDA test suite and
+`compute-sanitizer` tiers run on a GPU workstation or a self-hosted GPU runner.
+The repository's GitHub Actions workflows cover documentation generation via
+Sphinx and Doxygen, documentation link checking, and DCO sign-off. A host-only
+test run (`CUDA_VISIBLE_DEVICES="" ctest ...`) still exercises the host fallback
+paths and cleanly skips device-only cases.
+
 ---
 
-[Back to README](../README.md)
+[Back to README](https://github.com/cbuchner1/CUDAManagedHeap/blob/master/README.md)

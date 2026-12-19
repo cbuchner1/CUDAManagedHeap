@@ -172,4 +172,4 @@ explicit managed frame instead.
 
 ---
 
-[Back to README](../README.md)
+[Back to README](https://github.com/cbuchner1/CUDAManagedHeap/blob/master/README.md)

@@ -97,6 +97,12 @@ for the formula and full table.
 
 ## Documentation
 
+The documentation site is built with Sphinx from the Markdown guides in `docs/`
+and a Doxygen API reference generated from the public headers. The GitHub
+Actions workflow builds the site on every pull request. See
+[Contributing](CONTRIBUTING.md) for the local documentation build and the
+Developer Certificate of Origin requirements.
+
 Detailed documentation is split by topic:
 
 - [Heap configuration](docs/heap-configuration.md)
@@ -114,6 +120,7 @@ Detailed documentation is split by topic:
 - [Known weaknesses](WEAKNESSES.md)
 - [Differences from the paper](PAPER_DIFFERENCES.md)
 - [Documentation index](docs/README.md)
+- [Contributing](CONTRIBUTING.md)
 
 ## Quick start
 

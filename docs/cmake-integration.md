@@ -14,6 +14,10 @@ add_subdirectory(external/CUDAManagedHeap)
 # or: find_package(cu_managed CONFIG REQUIRED)
 ```
 
+When added as a subdirectory, CUDAManagedHeap does not build its tests or
+examples. In a top-level checkout, use `CUDAMANAGEDHEAP_BUILD_TESTS` and
+`CUDAMANAGEDHEAP_BUILD_EXAMPLES` to control them.
+
 ## Selecting the heap configuration
 
 Call `cu_managed_configure()` once per target. It generates one
@@ -208,4 +212,4 @@ The implementation class is `cu_managed::detail::ManagedHeap`; the public aliase
 
 ---
 
-[Back to README](../README.md)
+[Back to README](https://github.com/cbuchner1/CUDAManagedHeap/blob/master/README.md)
