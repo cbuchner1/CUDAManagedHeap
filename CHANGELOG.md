@@ -1,6 +1,12 @@
 Change Log / Release Log for CUDAManagedHeap
 ============================================
 
+**Version 0.6.1 — 2026-12-19**
+
+- Make `deallocate_raw` inline so multi-translation-unit RDC/device-link builds do not produce duplicate definitions.
+- Use `cuda::atomic_ref` for the CUDA path of `system_mutex`, so device-local lock words (such as containers on a device stack) work without issuing invalid local-memory system atomics.
+- Add regression tests for device-local mutexes and for multiple translation units including `<cu_managed/memory>`.
+
 **Version 0.6.0 — 2026-12-19**
 
 - Add public host/device `system_mutex`, `system_lock_guard`, and address-ordered `dual_system_lock`.

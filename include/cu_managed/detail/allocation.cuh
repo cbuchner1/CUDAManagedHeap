@@ -162,7 +162,7 @@ namespace cu_managed
 #endif
   }
 
-  __host__ __device__ void deallocate_raw(raw_allocation allocation) noexcept
+  __host__ __device__ inline void deallocate_raw(raw_allocation allocation) noexcept
   {
     if(allocation.pointer == nullptr)
       return;

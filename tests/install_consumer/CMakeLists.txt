@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 project(cu_managed_install_consumer LANGUAGES CXX CUDA)
 
-find_package(cu_managed 0.6.0 CONFIG REQUIRED)
+find_package(cu_managed 0.6.1 CONFIG REQUIRED)
 
 # CXX-only consumer: cu_managed_enable_host_api() must use the per-target
 # CUDA object-library path.

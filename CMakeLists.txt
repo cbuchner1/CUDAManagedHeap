@@ -23,7 +23,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CUDA_STANDARD 20)
 set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 
-project(cudamanagedheap VERSION 0.6.0 LANGUAGES CUDA CXX)
+project(cudamanagedheap VERSION 0.6.1 LANGUAGES CUDA CXX)
 
 find_package(CUDAToolkit REQUIRED)
 
@@ -396,7 +396,9 @@ gtest_discover_tests(test_sync
     PROPERTIES RESOURCE_LOCK gpu RUN_SERIAL TRUE
     DISCOVERY_MODE PRE_TEST)
 
-add_executable(test_memory_helpers tests/test_memory_helpers.cu)
+add_executable(test_memory_helpers
+    tests/test_memory_helpers.cu
+    tests/test_memory_helpers_link.cu)
 target_link_libraries(test_memory_helpers PRIVATE gtest_main Threads::Threads)
 cu_managed_configure(test_memory_helpers)
 cu_managed_enable_host_api(test_memory_helpers)

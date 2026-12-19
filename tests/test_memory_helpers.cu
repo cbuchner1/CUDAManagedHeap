@@ -8,6 +8,8 @@
 #include <stdexcept>
 #include <utility>
 
+int cu_managed_memory_link_probe();
+
 namespace
 {
   struct RelocateValue
@@ -166,6 +168,8 @@ TEST(MemoryHelpers, LifetimeAndAllocationFallback)
 {
   if(cu_managed::host::heapInitialized())
     cu_managed::host::destroyHeap();
+
+  EXPECT_EQ(cu_managed_memory_link_probe(), 0);
 
   // No heap: explicit fallback uses malloc and remains constructible.
   int* fallback = static_cast<int*>(

@@ -39,6 +39,9 @@ high-throughput scheduling primitive.
 - The host-only path uses `std::atomic_ref`; it does not require a CUDA device.
 - The mutex does not make arbitrary payload data thread-safe; it only protects
   code that consistently acquires the lock.
+- A mutex in device-local memory works for objects that live on a device stack,
+  but such an object is private to one device thread, so the lock provides no
+  cross-thread exclusion. Use managed memory for a lock shared across threads.
 
 Do **not** hold a `system_mutex` across a blocking CUDA API, especially
 `cudaDeviceSynchronize`, or across any host operation that can block

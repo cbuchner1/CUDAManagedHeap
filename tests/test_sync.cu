@@ -23,6 +23,17 @@ namespace
       mutex->unlock();
   }
 
+  __global__ void local_mutex_kernel(int* results)
+  {
+    cu_managed::system_mutex mutex;
+    mutex.lock();
+    results[0] = 1;
+    results[1] = mutex.try_lock() ? 1 : 0;
+    mutex.unlock();
+    results[2] = mutex.try_lock() ? 1 : 0;
+    mutex.unlock();
+  }
+
   __global__ void increment(LockedCounter* counter, int iterations)
   {
     for(int i = 0; i < iterations; ++i)
@@ -138,6 +149,21 @@ TEST_F(SystemMutexTest, DeviceTryLock)
 
   mutex->~system_mutex();
   cudaFree(mutex);
+  cudaFree(out);
+}
+
+TEST_F(SystemMutexTest, DeviceLocalMutex)
+{
+  int* out = nullptr;
+  ASSERT_EQ(cudaMallocManaged(reinterpret_cast<void**>(&out), 3 * sizeof(int)),
+            cudaSuccess);
+
+  local_mutex_kernel<<<1, 1>>>(out);
+  ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+  EXPECT_EQ(out[0], 1);
+  EXPECT_EQ(out[1], 0);
+  EXPECT_EQ(out[2], 1);
+
   cudaFree(out);
 }
 
