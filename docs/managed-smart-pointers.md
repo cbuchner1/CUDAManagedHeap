@@ -33,6 +33,25 @@ if(auto locked = weak.lock())
 `managed_weak_ptr` keeps the control block alive without keeping the payload
 alive. `lock()` promotes it only if the strong count is still nonzero.
 
+## Array shared ownership
+
+```cpp
+auto values = cu_managed::make_managed_shared<int[]>(count);
+values[0] = 7;
+auto copy = values;
+cu_managed::managed_weak_ptr<int[]> weak = values;
+```
+
+`managed_shared_ptr<T[]>` and `managed_weak_ptr<T[]>` are the array
+specializations. `make_managed_shared<T[]>(count)` default-constructs the
+elements and manages their lifetime through the same host/device shared
+control-block mechanism. Elements are accessed with `operator[]` and `size()`.
+
+Only unbounded array types are supported. `make_managed_shared<int[3]>(3)` is
+rejected at compile time; use an unbounded array with a runtime count. Use
+`managed_raw_array<T>` from [Memory utilities](memory-utilities.md) when the
+storage must remain uninitialized for container construction.
+
 ## Intrusive ownership
 
 For objects that already participate in reference counting:
@@ -217,8 +236,10 @@ required.
   and device-destroyed; they have no host or weak-pointer interface.
 - The payload itself still needs synchronization; only the reference count is
   thread-safe.
-- A smart-pointer **object** must not be copied/reset concurrently. Separate
-  copies may be retained/released concurrently.
+- A smart-pointer **object** must not be mutated concurrently: do not reset,
+  assign, or move the same object while another thread copies it. Concurrent
+  read-only copies of the same pointer object are safe. Separate copies may also
+  be retained/released concurrently, including across host and device.
 - Passing a smart pointer by value as a kernel argument should not be used as
   a way to transfer ownership: CUDA copies kernel arguments without necessarily
   running the C++ copy constructor/destructor semantics. Store the pointer in
@@ -241,7 +262,7 @@ are installed because the templates require their definitions, but they are not
 part of the supported API surface.
 
 `<cu_managed/managed_ptr.cuh>` is retained as a deprecated forwarding header for
-0.5.x compatibility and will be removed in 0.6.0.
+0.5.x/0.6.x compatibility and will be removed in 0.7.0.
 
 The host unique-pointer API is available in plain C++ code; device unique
 pointers and device-only shared/intrusive ownership are intended for translation

@@ -4,4 +4,9 @@
 // Analogous in role to the standard <memory> header.
 
 #include <cu_managed/detail/managed_ptr.cuh>
+#include <cu_managed/detail/array_ptr.cuh>
+#include <cu_managed/detail/lifetime.cuh>
+#include <cu_managed/detail/allocation.cuh>
+#include <cu_managed/alignment.hpp>
+#include <cu_managed/detail/raw_array.cuh>
 #include <cu_managed/stl_allocator.hpp>

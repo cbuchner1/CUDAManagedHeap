@@ -42,6 +42,18 @@ element storage on the managed heap.
 
 See [Managed smart pointers](docs/managed-smart-pointers.md) for requirements, a choosing guide, and benchmark notes.
 
+### Memory, lifetime, and synchronization utilities
+
+- `<cu_managed/sync.cuh>` — host/device `system_mutex`, `system_lock_guard`, and
+  address-ordered `dual_system_lock`.
+- `<cu_managed/memory>` — `construct_at`, `default_construct_at`, `destroy_at`,
+  `destroy_range`, `relocate_construct`, explicit-fallback raw allocation,
+  provenance-aware `raw_allocation`, runtime shared/raw arrays, and
+  `is_heap_aligned_v<T>`.
+
+See [Memory utilities](docs/memory-utilities.md) and
+[Synchronization](docs/synchronization.md).
+
 See [PAPER_DIFFERENCES.md](PAPER_DIFFERENCES.md) for where this implementation differs from the
 ScatterAlloc paper and which differences were inherited from the HZDR fork.
 
@@ -91,6 +103,8 @@ Detailed documentation is split by topic:
 - [CMake integration](docs/cmake-integration.md)
 - [Managed objects](docs/managed-objects.md)
 - [Managed smart pointers](docs/managed-smart-pointers.md)
+- [Memory utilities](docs/memory-utilities.md)
+- [Synchronization](docs/synchronization.md)
 - [Pinned-stack threads](docs/pinned-stack.md)
 - [Global device new/delete](docs/device-new-delete.md)
 - [Host-only consumer API](docs/cmake-integration.md): `<cu_managed/host.hpp>`; call `cu_managed_configure()` before `cu_managed_enable_host_api()`
@@ -120,6 +134,8 @@ installation.
 - Shared and weak smart pointers: [examples/managed_shared/main.cu](examples/managed_shared/main.cu)
 - Device-only shared smart pointers: [examples/device_shared/main.cu](examples/device_shared/main.cu)
 - Device-only intrusive smart pointers: [examples/device_intrusive/main.cu](examples/device_intrusive/main.cu)
+- Runtime-sized shared arrays: [examples/managed_array/main.cu](examples/managed_array/main.cu)
+- Host/device system mutex: [examples/system_mutex/main.cu](examples/system_mutex/main.cu)
 - Intrusive smart pointers: [examples/managed_intrusive/main.cu](examples/managed_intrusive/main.cu)
 - STL allocator + managed container: [examples/stl_allocator/main.cu](examples/stl_allocator/main.cu)
 - Multi-translation-unit device `new`/`delete`: [docs/device-new-delete.md](docs/device-new-delete.md)

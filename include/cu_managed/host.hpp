@@ -9,6 +9,7 @@
 
 #include <cu_managed/detail/array_header.hpp>
 #include <cu_managed/heap_config.hpp>
+#include <cu_managed/alignment.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -52,6 +53,8 @@ namespace cu_managed
     template<class T>
     T* allocate_array(std::size_t count)
     {
+      static_assert(cu_managed::is_heap_aligned_v<T>,
+                    "T requires more alignment than the managed heap provides");
       if(count > static_cast<std::size_t>(UINT32_MAX) ||
          (!heap_config::large_allocations &&
           count > static_cast<std::size_t>(UINT32_MAX) / sizeof(T)) ||
@@ -107,6 +110,8 @@ namespace cu_managed
     template<class T, class... Args>
     std::unique_ptr<T, deleter<T>> make(Args&&... args)
     {
+      static_assert(cu_managed::is_heap_aligned_v<T>,
+                    "T requires more alignment than the managed heap provides");
       if(sizeof(T) > static_cast<std::size_t>(UINT32_MAX))
         throw std::bad_alloc();
 

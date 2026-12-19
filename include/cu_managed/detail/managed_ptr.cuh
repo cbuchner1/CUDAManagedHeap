@@ -162,6 +162,9 @@ namespace cu_managed
   template<class T>
   class managed_shared_ptr
   {
+    static_assert(!std::is_array_v<T>,
+                  "managed_shared_ptr<T> is for scalar types; use the T[] specialization");
+
   public:
     using element_type = T;
 
@@ -263,7 +266,7 @@ namespace cu_managed
 
     template<class U, class... Args>
     friend CU_MANAGED_SMART_HD managed_shared_ptr<U>
-    make_managed_shared(Args&&... args);
+    make_managed_shared(Args&&... args) requires (!std::is_array_v<U>);
     friend class managed_weak_ptr<T>;
 
     detail::shared_block<T>* block_ = nullptr;
@@ -272,6 +275,9 @@ namespace cu_managed
   template<class T>
   class managed_weak_ptr
   {
+    static_assert(!std::is_array_v<T>,
+                  "managed_weak_ptr<T> is for scalar types; use the T[] specialization");
+
   public:
     managed_weak_ptr() noexcept = default;
 
@@ -380,6 +386,7 @@ namespace cu_managed
 
   template<class T, class... Args>
   CU_MANAGED_SMART_HD managed_shared_ptr<T> make_managed_shared(Args&&... args)
+      requires (!std::is_array_v<T>)
   {
     using block_type = detail::shared_block<T>;
     static_assert(alignof(block_type) <= heap_config::dataAlignment,
@@ -442,7 +449,7 @@ namespace cu_managed
     }
 
   protected:
-    CU_MANAGED_SMART_HD ~managed_ref_counted() = default;
+    CU_MANAGED_SMART_HD ~managed_ref_counted() {}
 
   private:
     detail::count_type refs_ = 1u;
@@ -577,7 +584,7 @@ namespace cu_managed
   class device_shared_ptr
   {
   public:
-    __device__ device_shared_ptr() noexcept = default;
+    __device__ device_shared_ptr() noexcept {}
 
     __device__ device_shared_ptr(const device_shared_ptr& other) noexcept
         : block_(other.block_)
@@ -708,7 +715,7 @@ namespace cu_managed
   class device_weak_ptr
   {
   public:
-    __device__ device_weak_ptr() noexcept = default;
+    __device__ device_weak_ptr() noexcept {}
 
     __device__ device_weak_ptr(const device_shared_ptr<T>& shared) noexcept
         : block_(shared.block_)
@@ -851,7 +858,7 @@ namespace cu_managed
   class device_unique_ptr
   {
   public:
-    __device__ device_unique_ptr() noexcept = default;
+    __device__ device_unique_ptr() noexcept {}
     device_unique_ptr(const device_unique_ptr&) = delete;
     device_unique_ptr& operator=(const device_unique_ptr&) = delete;
 
@@ -938,7 +945,7 @@ namespace cu_managed
   class device_ref_counted : public Object
   {
   public:
-    __device__ device_ref_counted() noexcept = default;
+    __device__ device_ref_counted() noexcept {}
     device_ref_counted(const device_ref_counted&) = delete;
     device_ref_counted& operator=(const device_ref_counted&) = delete;
 
@@ -962,7 +969,7 @@ namespace cu_managed
     }
 
   protected:
-    __device__ ~device_ref_counted() = default;
+    __device__ ~device_ref_counted() {}
 
   private:
     unsigned int refs_ = 1u;
@@ -972,7 +979,7 @@ namespace cu_managed
   class device_intrusive_ptr
   {
   public:
-    __device__ device_intrusive_ptr() noexcept = default;
+    __device__ device_intrusive_ptr() noexcept {}
 
     __device__ device_intrusive_ptr(
         const device_intrusive_ptr& other) noexcept

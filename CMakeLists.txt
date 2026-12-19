@@ -23,7 +23,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CUDA_STANDARD 20)
 set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 
-project(cudamanagedheap VERSION 0.5.2 LANGUAGES CUDA CXX)
+project(cudamanagedheap VERSION 0.6.0 LANGUAGES CUDA CXX)
 
 find_package(CUDAToolkit REQUIRED)
 
@@ -269,6 +269,24 @@ add_test(NAME cudamanagedheap_stl_allocator
 set_tests_properties(cudamanagedheap_stl_allocator PROPERTIES
     RESOURCE_LOCK gpu RUN_SERIAL TRUE)
 
+# Demonstrates the public system-scope mutex.
+add_executable(cudamanagedheap_system_mutex examples/system_mutex/main.cu)
+cu_managed_configure(cudamanagedheap_system_mutex)
+cu_managed_enable_host_api(cudamanagedheap_system_mutex)
+add_test(NAME cudamanagedheap_system_mutex
+    COMMAND cudamanagedheap_system_mutex)
+set_tests_properties(cudamanagedheap_system_mutex PROPERTIES
+    RESOURCE_LOCK gpu RUN_SERIAL TRUE)
+
+# Demonstrates runtime-sized shared array ownership.
+add_executable(cudamanagedheap_managed_array examples/managed_array/main.cu)
+cu_managed_configure(cudamanagedheap_managed_array)
+cu_managed_enable_host_api(cudamanagedheap_managed_array)
+add_test(NAME cudamanagedheap_managed_array
+    COMMAND cudamanagedheap_managed_array)
+set_tests_properties(cudamanagedheap_managed_array PROPERTIES
+    RESOURCE_LOCK gpu RUN_SERIAL TRUE)
+
 # Demonstrates the cu_managed_main convenience header (pinned-stack worker).
 add_executable(cudamanagedheap_managed_main examples/managed_main/main.cu)
 cu_managed_enable_managed_objects(cudamanagedheap_managed_main)
@@ -367,6 +385,52 @@ cu_managed_enable_host_api(test_managed_ptr)
 gtest_discover_tests(test_managed_ptr
     TEST_PREFIX "test_managed_ptr."
     PROPERTIES RESOURCE_LOCK gpu RUN_SERIAL TRUE
+    DISCOVERY_MODE PRE_TEST)
+
+add_executable(test_sync tests/test_sync.cu)
+target_link_libraries(test_sync PRIVATE gtest_main Threads::Threads)
+cu_managed_configure(test_sync)
+cu_managed_enable_host_api(test_sync)
+gtest_discover_tests(test_sync
+    TEST_PREFIX "test_sync."
+    PROPERTIES RESOURCE_LOCK gpu RUN_SERIAL TRUE
+    DISCOVERY_MODE PRE_TEST)
+
+add_executable(test_memory_helpers tests/test_memory_helpers.cu)
+target_link_libraries(test_memory_helpers PRIVATE gtest_main Threads::Threads)
+cu_managed_configure(test_memory_helpers)
+cu_managed_enable_host_api(test_memory_helpers)
+gtest_discover_tests(test_memory_helpers
+    TEST_PREFIX "test_memory_helpers."
+    PROPERTIES RESOURCE_LOCK gpu RUN_SERIAL TRUE
+    DISCOVERY_MODE PRE_TEST)
+
+add_executable(test_array_ptr tests/test_array_ptr.cu)
+target_link_libraries(test_array_ptr PRIVATE gtest_main Threads::Threads)
+cu_managed_configure(test_array_ptr)
+cu_managed_enable_host_api(test_array_ptr)
+gtest_discover_tests(test_array_ptr
+    TEST_PREFIX "test_array_ptr."
+    PROPERTIES RESOURCE_LOCK gpu RUN_SERIAL TRUE
+    DISCOVERY_MODE PRE_TEST)
+
+add_library(compile_fail_bounded_array OBJECT EXCLUDE_FROM_ALL
+    tests/compile_fail/bounded_array.cpp)
+target_compile_features(compile_fail_bounded_array PRIVATE cxx_std_20)
+target_include_directories(compile_fail_bounded_array PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include)
+add_test(NAME cudamanagedheap_compile_fail_bounded_array
+    COMMAND ${CMAKE_COMMAND} --build ${CMAKE_CURRENT_BINARY_DIR}
+        --target compile_fail_bounded_array)
+set_tests_properties(cudamanagedheap_compile_fail_bounded_array PROPERTIES
+    WILL_FAIL TRUE)
+
+add_executable(test_raw_array_alignment tests/test_raw_array_alignment.cpp)
+target_link_libraries(test_raw_array_alignment PRIVATE gtest_main Threads::Threads)
+cu_managed_configure(test_raw_array_alignment DATA_ALIGNMENT 0x40 MIN_CHUNK_SIZE 0x40)
+cu_managed_enable_host_api(test_raw_array_alignment)
+gtest_discover_tests(test_raw_array_alignment
+    TEST_PREFIX "test_raw_array_alignment."
     DISCOVERY_MODE PRE_TEST)
 
 add_executable(test_global_heap tests/test_global_heap.cu)

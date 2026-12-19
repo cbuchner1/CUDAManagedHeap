@@ -1,6 +1,22 @@
 Change Log / Release Log for CUDAManagedHeap
 ============================================
 
+**Version 0.6.0 — 2026-12-19**
+
+- Add public host/device `system_mutex`, `system_lock_guard`, and address-ordered `dual_system_lock`.
+- Add portable `construct_at`, `default_construct_at`, `destroy_at`, `destroy_range`, and `relocate_construct`.
+- Add typed host/device raw-allocation policies and provenance-aware `raw_allocation` handling.
+- Add runtime-sized, fallback-aware `managed_raw_array<T, fallback>` with aligned host fallback and `managed_shared_ptr<T[]>` / `managed_weak_ptr<T[]>` array specializations.
+- Add public heap alignment diagnostics and enforce alignment in host allocation helpers.
+- Add tests, documentation, examples, and a negative compile check for bounded array factories.
+- Retain `managed_ptr.cuh` as a deprecated forwarding header through 0.6.x; removal is scheduled for 0.7.0.
+
+**Version 0.5.2 — 2026-12-19**
+
+- Add the public `<cu_managed/memory>` smart-pointer/allocator umbrella.
+- Move smart-pointer, allocator, array-header, and heaputils implementation headers into `cu_managed::detail`.
+- Expose the public allocator aliases through `allocator.cuh`; retain `managed_ptr.cuh` as a deprecated forwarding header.
+
 **Date:** 2025-07-06
 
 Initital commit based on master branch of repository https://github.com/ComputationalRadiationPhysics/scatteralloc
