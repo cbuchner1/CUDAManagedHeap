@@ -17,6 +17,7 @@
 - [Managed smart pointers](managed-smart-pointers.md) — `host_unique_ptr`, `device_unique_ptr`, `device_shared_ptr`, `device_weak_ptr`, `device_intrusive_ptr`, `managed_shared_ptr`, `managed_weak_ptr`, `managed_intrusive_ptr`.
 - [Memory utilities](memory-utilities.md) — lifetime helpers, raw allocation, provenance, arrays, alignment.
 - [Synchronization](synchronization.md) — `system_mutex`, guards, and dual locking.
+- [System atomics](atomics.md) — `system_atomic_ref` and `system_fence`.
 - [Concurrency and scope limitations](concurrency.md) — current single-process model.
 - [Known weaknesses](../WEAKNESSES.md)
 - [Differences from the paper](../PAPER_DIFFERENCES.md)

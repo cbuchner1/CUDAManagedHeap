@@ -4,6 +4,7 @@
 // memory and its reference counts are updated with system-scope atomics so
 // that host and device copies can be released concurrently.
 
+#include <cu_managed/atomic.cuh>
 #include <cu_managed/host.hpp>
 #include <cu_managed/heap_config.hpp>
 #include <cu_managed/object.cuh>
@@ -35,67 +36,37 @@ namespace cu_managed
 
     CU_MANAGED_SMART_HD inline count_type load_ref(count_type* ptr) noexcept
     {
-#if defined(__CUDA_ARCH__)
-      return atomicAdd_system(ptr, 0u);
-#else
-      std::atomic_ref<count_type> ref(*ptr);
+      system_atomic_ref<count_type> ref(*ptr);
       return ref.load(std::memory_order_acquire);
-#endif
     }
 
     CU_MANAGED_SMART_HD inline void retain_ref(count_type* ptr) noexcept
     {
-#if defined(__CUDA_ARCH__)
-      atomicAdd_system(ptr, 1u);
-#else
-      std::atomic_ref<count_type> ref(*ptr);
+      system_atomic_ref<count_type> ref(*ptr);
       ref.fetch_add(1u, std::memory_order_relaxed);
-#endif
     }
 
     CU_MANAGED_SMART_HD inline count_type release_ref(count_type* ptr) noexcept
     {
-#if defined(__CUDA_ARCH__)
-      const count_type old = atomicSub_system(ptr, 1u);
+      system_atomic_ref<count_type> ref(*ptr);
+      const count_type old = ref.fetch_sub(1u, std::memory_order_acq_rel);
       if(old == 1u)
-        __threadfence_system();
+        system_fence(std::memory_order_acquire);
       return old;
-#else
-      std::atomic_ref<count_type> ref(*ptr);
-      const count_type old =
-          ref.fetch_sub(1u, std::memory_order_acq_rel);
-      if(old == 1u)
-        std::atomic_thread_fence(std::memory_order_acquire);
-      return old;
-#endif
     }
 
     CU_MANAGED_SMART_HD inline bool try_retain(count_type* ptr) noexcept
     {
-#if defined(__CUDA_ARCH__)
-      count_type old = atomicAdd_system(ptr, 0u);
-      while(old != 0u)
-      {
-        const count_type previous =
-            atomicCAS_system(ptr, old, old + 1u);
-        if(previous == old)
-          return true;
-        old = previous;
-      }
-      return false;
-#else
-      std::atomic_ref<count_type> ref(*ptr);
+      system_atomic_ref<count_type> ref(*ptr);
       count_type expected = ref.load(std::memory_order_acquire);
       while(expected != 0u)
       {
-        if(ref.compare_exchange_strong(
-               expected, expected + 1u,
-               std::memory_order_acq_rel,
-               std::memory_order_acquire))
+        if(ref.compare_exchange_strong(expected, expected + 1u,
+                                       std::memory_order_acq_rel,
+                                       std::memory_order_acquire))
           return true;
       }
       return false;
-#endif
     }
 
     CU_MANAGED_SMART_HD inline void* allocate_block(std::size_t bytes)

@@ -32,6 +32,7 @@
 #include <string>
 #include <sstream>
 #include <stdexcept>
+#include <cu_managed/atomic.cuh>
 #ifndef __CUDA_ARCH__
 #include <atomic>
 #endif
@@ -91,95 +92,72 @@ static constexpr int warpSize = 32;
 
 #else
 
-// System Wide Atomics for host and device
+// System Wide Atomics for host and device. These are compatibility wrappers
+// around the public system_atomic_ref facade.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wempty-body"
 
 template<typename T>
 inline T __host__ __device__ SWatomicAdd(T* address, T val)
 {
-#ifdef __CUDA_ARCH__
-  return atomicAdd_system(address, val);
-#else
-  std::atomic_ref<T> ref(*address); return ref.fetch_add(val);
-#endif
+  cu_managed::system_atomic_ref<T, false> ref(*address);
+  return ref.fetch_add(val);
 }
 template<typename T>
 inline T __host__ __device__ SWatomicSub(T* address, T val)
 {
-#ifdef __CUDA_ARCH__
-  return atomicSub_system(address, val);
-#else
-  std::atomic_ref<T> ref(*address); return ref.fetch_sub(val);
-#endif
+  cu_managed::system_atomic_ref<T, false> ref(*address);
+  return ref.fetch_sub(val);
 }
 template<typename T>
 inline T __host__ __device__ SWatomicExch(T* address, T val)
 {
-#ifdef __CUDA_ARCH__
-  return atomicExch_system(address, val);
-#else
-  std::atomic_ref<T> ref(*address); return ref.exchange(val);
-#endif
+  cu_managed::system_atomic_ref<T, false> ref(*address);
+  return ref.exchange(val);
 }
 template<typename T>
 inline T __host__ __device__ SWatomicCAS(T* address, T compare, T val)
 {
-#ifdef __CUDA_ARCH__
-  return atomicCAS_system(address, compare, val);
-#else
-  std::atomic_ref<T> ref(*address); T expected = compare; ref.compare_exchange_strong(expected, val); return expected;
-#endif
+  cu_managed::system_atomic_ref<T, false> ref(*address);
+  T expected = compare;
+  ref.compare_exchange_strong(expected, val);
+  return expected;
 }
 template<typename T>
-inline T __host__ __device__ SWatomicAnd(T* address, T val){
-#ifdef __CUDA_ARCH__
-  return atomicAnd_system(address, val);
-#else
-  std::atomic_ref<T> ref(*address); T old = ref.load(); while(!ref.compare_exchange_weak(old, old & val)); return old;
-#endif
+inline T __host__ __device__ SWatomicAnd(T* address, T val)
+{
+  cu_managed::system_atomic_ref<T, false> ref(*address);
+  return ref.fetch_and(val);
 }
 template<typename T>
-inline T __host__ __device__ SWatomicOr(T* address, T val){
-#ifdef __CUDA_ARCH__
-  return atomicOr_system(address, val);
-#else
-  std::atomic_ref<T> ref(*address); T old = ref.load(); while(!ref.compare_exchange_weak(old, old | val)); return old;
-#endif
+inline T __host__ __device__ SWatomicOr(T* address, T val)
+{
+  cu_managed::system_atomic_ref<T, false> ref(*address);
+  return ref.fetch_or(val);
 }
 template<typename T>
-inline T __host__ __device__ SWatomicMax(T* address, T val){
-#ifdef __CUDA_ARCH__
-  return atomicMax_system(address, val);
-#else
-  std::atomic_ref<T> ref(*address); T old = ref.load(); while(old < val && !ref.compare_exchange_weak(old, val)); return old;
-#endif
+inline T __host__ __device__ SWatomicMax(T* address, T val)
+{
+  cu_managed::system_atomic_ref<T, false> ref(*address);
+  return ref.fetch_max(val);
 }
 template<typename T>
-inline T __host__ __device__ SWatomicMin(T* address, T val){
-#ifdef __CUDA_ARCH__
-  return atomicMin_system(address, val);
-#else
-  std::atomic_ref<T> ref(*address); T old = ref.load(); while(old > val && !ref.compare_exchange_weak(old, val)); return old;
-#endif
+inline T __host__ __device__ SWatomicMin(T* address, T val)
+{
+  cu_managed::system_atomic_ref<T, false> ref(*address);
+  return ref.fetch_min(val);
 }
 
 template<typename T>
-inline T __host__ __device__ SWatomicLoad(T* address){
-#ifdef __CUDA_ARCH__
-  return atomicAdd_system(address, 0);
-#else
-  std::atomic_ref<T> ref(*address); return ref.load();
-#endif
+inline T __host__ __device__ SWatomicLoad(T* address)
+{
+  cu_managed::system_atomic_ref<T, false> ref(*address);
+  return ref.load();
 }
 
 inline __host__ __device__ void SWthreadfence_system()
 {
-#ifdef __CUDA_ARCH__
-  __threadfence_system();
-#else
-  std::atomic_thread_fence(std::memory_order_seq_cst);
-#endif
+  cu_managed::system_fence();
 }
 
 inline __host__ __device__ int SWffs(unsigned int x)

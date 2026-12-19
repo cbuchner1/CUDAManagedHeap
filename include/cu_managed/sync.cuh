@@ -14,11 +14,10 @@
 #endif
 
 #if defined(__CUDACC__)
-#include <cuda/atomic>
 #include <cuda_runtime.h>
 #endif
 
-#include <atomic>
+#include <cu_managed/atomic.cuh>
 #include <cstdint>
 #ifndef __CUDA_ARCH__
 #include <thread>
@@ -35,17 +34,7 @@ namespace cu_managed
 
     __host__ __device__ void lock() noexcept
     {
-#if defined(__CUDA_ARCH__)
-      cuda::atomic_ref<unsigned int, cuda::thread_scope_system> word(state_);
-      for(;;)
-      {
-        if(word.exchange(1u, cuda::memory_order_acquire) == 0u)
-          return;
-        while(word.load(cuda::memory_order_relaxed) != 0u)
-          backoff();
-      }
-#else
-      std::atomic_ref<unsigned int> word(state_);
+      system_atomic_ref<unsigned int, true> word(state_);
       for(;;)
       {
         if(word.exchange(1u, std::memory_order_acquire) == 0u)
@@ -53,29 +42,18 @@ namespace cu_managed
         while(word.load(std::memory_order_relaxed) != 0u)
           backoff();
       }
-#endif
     }
 
     __host__ __device__ bool try_lock() noexcept
     {
-#if defined(__CUDA_ARCH__)
-      cuda::atomic_ref<unsigned int, cuda::thread_scope_system> word(state_);
-      return word.exchange(1u, cuda::memory_order_acquire) == 0u;
-#else
-      std::atomic_ref<unsigned int> word(state_);
+      system_atomic_ref<unsigned int, true> word(state_);
       return word.exchange(1u, std::memory_order_acquire) == 0u;
-#endif
     }
 
     __host__ __device__ void unlock() noexcept
     {
-#if defined(__CUDA_ARCH__)
-      cuda::atomic_ref<unsigned int, cuda::thread_scope_system> word(state_);
-      word.store(0u, cuda::memory_order_release);
-#else
-      std::atomic_ref<unsigned int> word(state_);
+      system_atomic_ref<unsigned int, true> word(state_);
       word.store(0u, std::memory_order_release);
-#endif
     }
 
   private:

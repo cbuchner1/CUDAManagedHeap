@@ -44,6 +44,8 @@ See [Managed smart pointers](docs/managed-smart-pointers.md) for requirements, a
 
 ### Memory, lifetime, and synchronization utilities
 
+- `<cu_managed/atomic.cuh>` — host/device `system_atomic_ref` and
+  `system_fence`.
 - `<cu_managed/sync.cuh>` — host/device `system_mutex`, `system_lock_guard`, and
   address-ordered `dual_system_lock`.
 - `<cu_managed/memory>` — `construct_at`, `default_construct_at`, `destroy_at`,
@@ -105,6 +107,7 @@ Detailed documentation is split by topic:
 - [Managed smart pointers](docs/managed-smart-pointers.md)
 - [Memory utilities](docs/memory-utilities.md)
 - [Synchronization](docs/synchronization.md)
+- [System atomic facade](docs/atomics.md)
 - [Pinned-stack threads](docs/pinned-stack.md)
 - [Global device new/delete](docs/device-new-delete.md)
 - [Host-only consumer API](docs/cmake-integration.md): `<cu_managed/host.hpp>`; call `cu_managed_configure()` before `cu_managed_enable_host_api()`

@@ -1,6 +1,13 @@
 Change Log / Release Log for CUDAManagedHeap
 ============================================
 
+**Version 0.6.3 — 2026-12-19**
+
+- Add the public `<cu_managed/atomic.cuh>` system-scope atomic facade with `system_atomic_ref` and `system_fence`.
+- Default device operations use `cuda::atomic_ref` with system-scope memory ordering; provide a narrow relaxed direct mode for allocator metadata.
+- Route the mutex, managed smart-pointer reference counts, and allocator metadata wrappers through the facade.
+- Add host/device atomic-facade tests, including load value preservation, device-local operations, typed operations, and memory-order cases.
+
 **Version 0.6.2 — 2026-12-19**
 
 - Add move-only `managed_raw_allocation` RAII ownership for provenance-aware raw allocations.

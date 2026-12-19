@@ -23,7 +23,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CUDA_STANDARD 20)
 set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 
-project(cudamanagedheap VERSION 0.6.2 LANGUAGES CUDA CXX)
+project(cudamanagedheap VERSION 0.6.3 LANGUAGES CUDA CXX)
 
 find_package(CUDAToolkit REQUIRED)
 
@@ -433,6 +433,14 @@ cu_managed_configure(test_raw_array_alignment DATA_ALIGNMENT 0x40 MIN_CHUNK_SIZE
 cu_managed_enable_host_api(test_raw_array_alignment)
 gtest_discover_tests(test_raw_array_alignment
     TEST_PREFIX "test_raw_array_alignment."
+    DISCOVERY_MODE PRE_TEST)
+
+add_executable(test_atomic tests/test_atomic.cu)
+target_include_directories(test_atomic PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(test_atomic PRIVATE gtest_main Threads::Threads)
+gtest_discover_tests(test_atomic
+    TEST_PREFIX "test_atomic."
+    PROPERTIES RESOURCE_LOCK gpu RUN_SERIAL TRUE
     DISCOVERY_MODE PRE_TEST)
 
 add_executable(test_global_heap tests/test_global_heap.cu)
