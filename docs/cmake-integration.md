@@ -15,8 +15,9 @@ add_subdirectory(external/CUDAManagedHeap)
 ```
 
 When added as a subdirectory, CUDAManagedHeap does not build its tests or
-examples. In a top-level checkout, use `CUDAMANAGEDHEAP_BUILD_TESTS` and
-`CUDAMANAGEDHEAP_BUILD_EXAMPLES` to control them.
+examples. In a top-level checkout, use `CUDAMANAGEDHEAP_BUILD_TESTS`,
+`CUDAMANAGEDHEAP_BUILD_EXAMPLES`, and `CUDAMANAGEDHEAP_BUILD_STRESS_TESTS` to
+control them.
 
 ## Selecting the heap configuration
 

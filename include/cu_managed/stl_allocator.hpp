@@ -14,6 +14,15 @@
 
 namespace cu_managed
 {
+  /**
+   * STL allocator backed by the global managed heap.
+   *
+   * A default-constructed allocator follows the heap state at construction:
+   * managed when the global heap is active, otherwise the ordinary host heap.
+   * Construct with true to require managed storage. The allocator is intended
+   * for host-side containers whose element storage should be visible to CUDA
+   * kernels; the container object itself remains host-side.
+   */
   template<class T>
   class stl_allocator
   {

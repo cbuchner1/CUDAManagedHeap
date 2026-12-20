@@ -10,6 +10,13 @@
 // aliases heap_config to DefaultHeapConfig.
 namespace cu_managed
 {
+  /**
+   * Default compile-time heap configuration.
+   *
+   * Projects normally select their configuration with cu_managed_configure()
+   * in CMake, which generates <cu_managed/heap_config.hpp>. This struct is the
+   * fallback used when no generated configuration is present.
+   */
   struct DefaultHeapConfig
   {
     static constexpr unsigned pagesize = 16384;

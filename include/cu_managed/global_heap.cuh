@@ -28,6 +28,7 @@
 // configuration and participate in the same RDC/device link.
 namespace cu_managed
 {
+  /** Allocator type for the active global heap configuration. */
   using heap_t = AllocatorFor<heap_config>;
 
   static_assert(std::is_same_v<heap_t, AllocatorFor<heap_config>>,
@@ -53,11 +54,13 @@ namespace cu_managed
     inline __device__ heap_t* deviceHeap = nullptr;
   }
 
-  // Device that owns detail::hostHeap. -1 when no global heap is active.
+  /** Device that owns detail::hostHeap; -1 when no global heap is active. */
   inline int heapDevice = -1;
 
-  // Sizes of the last initialized pool, used by reinitHeap().
+  /** Initial size of the last initialized pool. */
   inline std::size_t heapSize = 0;
+
+  /** Maximum size of the last initialized pool. */
   inline std::size_t heapMaxSize = 0;
 
   namespace detail
@@ -214,11 +217,15 @@ namespace cu_managed
     }
   } // namespace detail
 
-  // Lifecycle contract: initHeap/destroyHeap are serialized against each other,
-  // but they are not a lock around allocation. No host thread may call
-  // allocate/deallocate, and no kernel may still use the heap, while
-  // destroyHeap() runs. destroyHeap() synchronizes CUDA work first, but it
-  // cannot protect concurrent host allocations.
+  /**
+   * Initialize the global managed heap on the current device.
+   *
+   * initHeap/destroyHeap are serialized against each other, but they are not a
+   * lock around allocation. No host thread may allocate or deallocate and no
+   * kernel may still use the heap while destroyHeap() runs; destroyHeap()
+   * synchronizes CUDA work first but cannot protect concurrent host
+   * allocations. Throws on failure.
+   */
   __host__ inline void initHeap(std::size_t memsize = 8U * 1024U * 1024U,
                                 std::size_t maxmemsize = 0)
   {
@@ -227,14 +234,14 @@ namespace cu_managed
     detail::initHeapLocked(memsize, maxmemsize);
   }
 
-  // Synchronizes CUDA work, then frees the heap. The caller must ensure that no
-  // allocation is in flight; see the lifecycle contract above.
+  /** Synchronize CUDA work, then destroy the global heap. */
   __host__ inline void destroyHeap()
   {
     std::lock_guard<std::mutex> lock(detail::heapMutex());
     detail::destroyHeapLocked();
   }
 
+  /** Destroy and reinitialize the global heap with its previous sizes. */
   __host__ inline void reinitHeap()
   {
     std::lock_guard<std::mutex> lock(detail::heapMutex());
@@ -244,8 +251,8 @@ namespace cu_managed
     detail::initHeapLocked(memsize, maxmemsize);
   }
 
-  // Initialize only if a usable device is available. Unlike initHeap(), this
-  // reports unavailability instead of throwing.
+  /** Initialize the global heap if a usable device is available; returns false
+   * instead of throwing when no suitable device exists. */
   __host__ inline bool initHeapIfAvailable(
       std::size_t memsize = 8U * 1024U * 1024U,
       std::size_t maxmemsize = 0)
@@ -262,11 +269,14 @@ namespace cu_managed
     return true;
   }
 
-  // RAII owner for the global heap. Construction fails loudly if the heap is
-  // already active or no suitable device is available; nested scopes are
-  // therefore rejected instead of silently destroying an outer heap. If
-  // destruction fails, the destructor logs the error and calls
-  // std::terminate(): leaving a half-destroyed global heap behind is worse.
+  /**
+   * RAII owner for the global heap.
+   *
+   * Construction fails loudly if the heap is already active or no suitable
+   * device is available; nested scopes are rejected instead of silently
+   * destroying an outer heap. If destruction fails, the destructor logs the
+   * error and terminates the process.
+   */
   class heap_scope
   {
   public:
@@ -311,6 +321,7 @@ namespace cu_managed
     bool owns_ = false;
   };
 
+  /** Read the device pointer to the currently active global heap. */
   __host__ inline heap_t* readDeviceHeap()
   {
     heap_t* heap = nullptr;
@@ -319,21 +330,23 @@ namespace cu_managed
     return heap;
   }
 
+  /** Install a device pointer for the global heap. Mostly useful for tests and
+   * explicit local-heap scopes. */
   __host__ inline void writeDeviceHeap(heap_t* heap)
   {
     CUDA_CHECKED_CALL(cudaMemcpyToSymbol(
         detail::deviceHeap, &heap, sizeof(heap), 0, cudaMemcpyHostToDevice));
   }
 
-  // Temporarily redirects the device new/delete replacements to a local heap.
-  // The local heap must have exactly the global heap_t type, because the
-  // replacement operators are compiled against one symbol type. The previous
-  // device heap is restored when the scope ends. This is process/device-wide
-  // state, not a per-thread setting, so do not use concurrent scopes.
-  //
-  // If restoring the previous heap fails, the destructor logs the error and
-  // calls std::terminate(): continuing with a detail::deviceHeap pointer that may point
-  // at a destroyed local heap would be worse than terminating.
+  /**
+   * Temporarily redirect device new/delete to a local heap.
+   *
+   * The local heap must have exactly the global heap_t type because the
+   * replacement operators are compiled against one symbol type. The previous
+   * device heap is restored when the scope ends. This is process/device-wide
+   * state, not a per-thread setting; do not use concurrent scopes. If
+   * restoring the previous heap fails, the destructor terminates the process.
+   */
   class device_heap_scope
   {
   public:

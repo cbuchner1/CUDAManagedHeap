@@ -8,10 +8,12 @@
 
 namespace cu_managed
 {
+  /** True when T's alignment is supported by the configured managed heap. */
   template<class T>
   inline constexpr bool is_heap_aligned_v =
       alignof(T) <= heap_config::dataAlignment;
 
+  /** Function form of is_heap_aligned_v for use in constant expressions. */
   template<class T>
   inline constexpr bool is_heap_aligned() noexcept
   {

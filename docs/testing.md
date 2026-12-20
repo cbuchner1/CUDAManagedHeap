@@ -62,15 +62,37 @@ example, a `taskset`/cpuset mask), not the total machine CPU count.
 the GoogleTest main thread; `N=1` makes the stress tests run on the main thread
 only. The GPU is still used by the CUDA tests.
 
-A targeted Compute Sanitizer run over the edge, churn, partial-warp, and arena
-growth tests (16 KiB, 64 KiB, and 128 KiB configurations) reports zero memory
-errors:
+## Stress tier
+
+The default suite contains deterministic stress cases, but the opt-in stress
+tier raises `CMH_TEST_ITERATIONS` and runs the heavier concurrent allocation,
+host-multithread, and device-churn cases in a dedicated `stress`-labelled
+target:
 
 ```sh
-compute-sanitizer --tool memcheck --error-exitcode=1 \
-  ./build/test_managedheap \
-  --gtest_filter='ManagedHeapTest.EdgeSizesAlignmentAndPatterns:ManagedHeapTest.RandomChurnOnDevice:ManagedHeapTest.CoalescingPartialWarp'
+cmake --preset nvcc -DCUDAMANAGEDHEAP_BUILD_STRESS_TESTS=ON
+cmake --build --preset nvcc --target test_managedheap_stress
+ctest --preset nvcc -L stress --output-on-failure
 ```
+
+The stress target selects `StressRandomAllocFree`, `HostMultiThreadStress`,
+`RandomChurnOnDevice`, `ConcurrentLargeAllocations`,
+`ConcurrentHostDeviceAllocFree`, and `ConcurrentDeviceStreams`.
+
+## Sanitizer tier
+
+When `compute-sanitizer` is available alongside the configured CUDA compiler,
+CMake defines the developer target `cu_managed_check_sanitizers`. It runs each
+test binary under `compute-sanitizer --tool memcheck` and fails on a memory
+error:
+
+```sh
+cmake --build --preset nvcc --target cu_managed_check_sanitizers
+```
+
+The target is opt-in and not part of the default CTest run; a complete memcheck
+run is much slower than the normal suite. If the stress tier is enabled, its
+binary is included as well.
 
 ## CMake options and dependencies
 
@@ -78,7 +100,8 @@ When CUDAManagedHeap is the top-level project, tests and examples are
 controlled by:
 
 - `CUDAMANAGEDHEAP_BUILD_TESTS` — defaults to `${BUILD_TESTING}`;
-- `CUDAMANAGEDHEAP_BUILD_EXAMPLES` — defaults to `ON`.
+- `CUDAMANAGEDHEAP_BUILD_EXAMPLES` — defaults to `ON`;
+- `CUDAMANAGEDHEAP_BUILD_STRESS_TESTS` — defaults to `OFF`.
 
 Tests and examples are not added when CUDAManagedHeap is included through
 `add_subdirectory()`; that path exposes only the library, install, and package

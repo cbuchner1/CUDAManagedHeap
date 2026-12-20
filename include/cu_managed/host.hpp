@@ -21,35 +21,52 @@
 
 namespace cu_managed
 {
+  /** Host-only consumer API for the global managed heap. */
   namespace host
   {
-    // True when a CUDA device with managed memory is available. This does not
-    // initialize the heap.
+    /** True when a CUDA device with managed memory is available. This does not
+     * initialize the heap. */
     bool available() noexcept;
 
+    /** True when the global managed heap is currently active. */
     bool heapInitialized() noexcept;
 
+    /** Initialize the global managed heap on the current device. Throws on
+     * failure. */
     void initHeap(std::size_t memsize = 8U * 1024U * 1024U,
                   std::size_t maxmemsize = 0);
+
+    /** Initialize the global heap if a usable device is available; returns
+     * false instead of throwing when no suitable device exists. */
     bool initHeapIfAvailable(std::size_t memsize = 8U * 1024U * 1024U,
                              std::size_t maxmemsize = 0);
+
+    /** Destroy and reinitialize the global heap with its previous sizes. */
     void reinitHeap();
+
+    /** Synchronize CUDA work and destroy the global heap. */
     void destroyHeap();
 
-    // Throwing allocation from the global managed heap.
+    /** Throwing allocation from the global managed heap. */
     void* allocate(std::size_t bytes);
+
+    /** Return a managed allocation to the global heap. */
     void deallocate(void* ptr);
 
-    // Portable non-throwing layer: nullptr on failure, no exceptions.
+    /** Portable non-throwing allocation layer: returns nullptr on failure,
+     * never throws. */
     void* try_allocate(std::size_t bytes) noexcept;
+
+    /** Non-throwing deallocation matching try_allocate(). */
     void try_deallocate(void* ptr) noexcept;
 
-    // Compatibility-style allocation with an ordinary malloc/free fallback when
-    // no managed heap is active. This is intended for host code that must also
-    // work without a GPU.
+    /** Allocate from the managed heap when active, otherwise from malloc. */
     void* allocate_or_malloc(std::size_t bytes);
+
+    /** Free an allocation made by allocate_or_malloc(). */
     void deallocate_or_free(void* ptr) noexcept;
 
+    /** Allocate and construct a runtime-sized array in managed storage. */
     template<class T>
     T* allocate_array(std::size_t count)
     {
@@ -82,6 +99,7 @@ namespace cu_managed
       return data;
     }
 
+    /** Destroy and deallocate an array made by allocate_array(). */
     template<class T>
     void deallocate_array(T* ptr)
     {
@@ -95,6 +113,7 @@ namespace cu_managed
       deallocate(base);
     }
 
+    /** Unique-pointer deleter for objects allocated with host::allocate(). */
     template<class T>
     struct deleter
     {
@@ -107,6 +126,7 @@ namespace cu_managed
       }
     };
 
+    /** Allocate and construct one object in the global managed heap. */
     template<class T, class... Args>
     std::unique_ptr<T, deleter<T>> make(Args&&... args)
     {

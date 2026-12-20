@@ -25,6 +25,13 @@
 
 namespace cu_managed
 {
+  /**
+   * Non-recursive host/device mutex whose storage can live in managed memory.
+   *
+   * Host waiters yield the CPU thread; device waiters use exponential backoff
+   * with __nanosleep on sm_70 and newer. The lock is not fair. Do not hold it
+   * across blocking CUDA APIs or indefinitely blocking host operations.
+   */
   class system_mutex
   {
   public:
@@ -32,6 +39,7 @@ namespace cu_managed
     system_mutex(const system_mutex&) = delete;
     system_mutex& operator=(const system_mutex&) = delete;
 
+    /** Acquire the mutex, waiting until it becomes available. */
     __host__ __device__ void lock() noexcept
     {
       system_atomic_ref<unsigned int, true> word(state_);
@@ -44,12 +52,14 @@ namespace cu_managed
       }
     }
 
+    /** Try to acquire the mutex without waiting. */
     __host__ __device__ bool try_lock() noexcept
     {
       system_atomic_ref<unsigned int, true> word(state_);
       return word.exchange(1u, std::memory_order_acquire) == 0u;
     }
 
+    /** Release the mutex. It must be owned by the calling thread. */
     __host__ __device__ void unlock() noexcept
     {
       system_atomic_ref<unsigned int, true> word(state_);
@@ -71,6 +81,10 @@ namespace cu_managed
     unsigned int state_ = 0;
   };
 
+  /**
+   * Lock two system_mutex objects in address order, avoiding lock-order
+   * inversions. Passing the same mutex twice locks it once.
+   */
   class dual_system_lock
   {
   public:
@@ -116,6 +130,7 @@ namespace cu_managed
     system_mutex* second_;
   };
 
+  /** Scoped guard that unlocks a system_mutex in its destructor. */
   class system_lock_guard
   {
   public:

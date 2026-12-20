@@ -25,21 +25,23 @@
 
 namespace cu_managed
 {
+  /** Policy for the host side of a raw allocation. */
   enum class allocation_fallback
   {
+    /** Require the managed heap; the host throws if no heap is active. */
     none,
+    /** Use the managed heap when active, otherwise host malloc. */
     host_malloc
   };
 
-  // Allocate raw storage.
-  //
-  // Host, allocation_fallback::host_malloc:
-  //   use the active managed heap, otherwise malloc.
-  // Host, allocation_fallback::none:
-  //   require the managed heap; throw std::bad_alloc if unavailable.
-  // Device:
-  //   use the managed heap; allocation failure traps. There is no device
-  //   malloc fallback.
+  /**
+   * Allocate raw storage.
+   *
+   * Host with host_malloc uses the active managed heap, otherwise malloc. Host
+   * with none requires the managed heap and throws std::bad_alloc if it is
+   * unavailable. Device allocation always uses the managed heap and traps on
+   * failure.
+   */
   template<allocation_fallback Fallback = allocation_fallback::host_malloc>
   __host__ __device__ void* allocate_bytes(std::size_t bytes)
   {
@@ -63,18 +65,15 @@ namespace cu_managed
 #endif
   }
 
-  // Release storage obtained with the same policy passed to allocate_bytes.
-  //
-  // Host, allocation_fallback::host_malloc:
-  //   return managed blocks to the heap or malloc blocks to free. This path
-  //   infers the source from the current heap state, so the heap lifetime and
-  //   device binding must not change between allocate_bytes and
-  //   deallocate_bytes. Use allocate_raw/deallocate_raw when that lifetime can
-  //   vary; raw_allocation records the source explicitly.
-  // Host, allocation_fallback::none:
-  //   return managed blocks to the managed heap.
-  // Device:
-  //   return managed blocks to the managed heap.
+  /**
+   * Release storage obtained with the same policy passed to allocate_bytes.
+   *
+   * Host host_malloc returns managed blocks to the heap or malloc blocks to
+   * free, inferring the source from current heap state. The heap lifetime and
+   * device binding must not change between allocation and release; use
+   * allocate_raw()/deallocate_raw() when that lifetime can vary. Host none and
+   * device calls return managed blocks to the managed heap.
+   */
   template<allocation_fallback Fallback = allocation_fallback::host_malloc>
   __host__ __device__ void deallocate_bytes(void* pointer) noexcept
   {
@@ -91,15 +90,20 @@ namespace cu_managed
 #endif
   }
 
+  /** Origin of a raw pointer, used to select the matching deallocation. */
   enum class allocation_source
   {
     managed_heap,
     host_malloc
   };
 
-  // A pointer together with the source that must release it. Unlike the
-  // pointer-only helpers above, deallocation does not infer the source from
-  // the current heap state.
+  /**
+   * A pointer together with the source that must release it.
+   *
+   * Unlike the pointer-only helpers, deallocation does not infer the source
+   * from current heap state. The handle is trivially copyable and is returned
+   * by allocate_raw() and managed_raw_allocation::release().
+   */
   struct raw_allocation
   {
     void* pointer = nullptr;
@@ -116,6 +120,13 @@ namespace cu_managed
     }
   };
 
+  /**
+   * Allocate raw storage and record its source.
+   *
+   * The alignment must be a nonzero power of two and must not exceed the
+   * configured heap alignment. Host fallback uses aligned host allocation when
+   * necessary; invalid alignments throw on the host and trap on the device.
+   */
   template<allocation_fallback Fallback = allocation_fallback::host_malloc>
   __host__ __device__ raw_allocation allocate_raw(
       std::size_t bytes, std::size_t alignment = 1)
@@ -162,6 +173,7 @@ namespace cu_managed
 #endif
   }
 
+  /** Release a raw allocation using its recorded source. */
   __host__ __device__ inline void deallocate_raw(raw_allocation allocation) noexcept
   {
     if(allocation.pointer == nullptr)
@@ -180,8 +192,14 @@ namespace cu_managed
 #endif
   }
 
-  // RAII owner for a raw allocation. It keeps the provenance record and
-  // releases through deallocate_raw when it goes out of scope.
+  /**
+   * RAII owner for a raw allocation.
+   *
+   * It keeps the provenance record and releases through deallocate_raw() when
+   * it goes out of scope. The owner is move-only. A host_malloc-backed owner
+   * must be destroyed on the host; deallocate_raw() traps on the device if a
+   * host allocation reaches it.
+   */
   class managed_raw_allocation
   {
   public:
@@ -242,9 +260,9 @@ namespace cu_managed
       return result;
     }
 
-    // Adopt a different allocation, releasing the old one first. If the
-    // pointer is unchanged, only the recorded source is updated; pointer and
-    // source must describe the same allocation.
+    /** Adopt a different allocation, releasing the old one first. If the
+     * pointer is unchanged, only the recorded source is updated; pointer and
+     * source must describe the same allocation. */
     __host__ __device__ void reset(raw_allocation allocation) noexcept
     {
       if(allocation_.pointer == allocation.pointer)
@@ -276,6 +294,7 @@ namespace cu_managed
     raw_allocation allocation_;
   };
 
+  /** Allocate raw storage and return it in an RAII owner. */
   template<allocation_fallback Fallback = allocation_fallback::host_malloc>
   __host__ __device__ managed_raw_allocation make_managed_raw_allocation(
       std::size_t bytes, std::size_t alignment = 1)

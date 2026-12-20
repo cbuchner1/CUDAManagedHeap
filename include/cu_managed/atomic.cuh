@@ -58,6 +58,19 @@ namespace cu_managed
 #endif
   } // namespace atomic_detail
 
+  /**
+   * Host/device system-scope atomic reference.
+   *
+   * The default Local=true mode uses std::atomic_ref on the host and
+   * cuda::atomic_ref with system scope on the device. Memory-order arguments
+   * are honored, and device-local storage is supported.
+   *
+   * Local=false is the narrow allocator metadata mode: it requires an unsigned
+   * integral type and ignores memory-order arguments. Use system_fence() when
+   * explicit ordering is required.
+   *
+   * T must be trivially copyable. The fetch_* operations require an integral T.
+   */
   template<class T, bool Local = true>
   class system_atomic_ref
   {
@@ -74,6 +87,7 @@ namespace cu_managed
     {
     }
 
+    /** Atomically load the current value. */
     __host__ __device__ T load(
         std::memory_order order = std::memory_order_seq_cst) const noexcept
     {
@@ -95,6 +109,7 @@ namespace cu_managed
 #endif
     }
 
+    /** Atomically replace the current value. */
     __host__ __device__ void store(
         T value,
         std::memory_order order = std::memory_order_seq_cst) const noexcept
@@ -117,6 +132,7 @@ namespace cu_managed
 #endif
     }
 
+    /** Atomically replace the value and return the previous value. */
     __host__ __device__ T exchange(
         T value,
         std::memory_order order = std::memory_order_seq_cst) const noexcept
@@ -138,6 +154,7 @@ namespace cu_managed
 #endif
     }
 
+    /** Weak compare-exchange; on failure expected is updated with the observed value. */
     __host__ __device__ bool compare_exchange_weak(
         T& expected, T desired,
         std::memory_order success = std::memory_order_seq_cst,
@@ -167,6 +184,7 @@ namespace cu_managed
 #endif
     }
 
+    /** Strong compare-exchange; on failure expected is updated with the observed value. */
     __host__ __device__ bool compare_exchange_strong(
         T& expected, T desired,
         std::memory_order success = std::memory_order_seq_cst,
@@ -196,6 +214,7 @@ namespace cu_managed
 #endif
     }
 
+    /** Atomically add a value and return the previous value. */
     __host__ __device__ T fetch_add(
         T value,
         std::memory_order order = std::memory_order_seq_cst) const noexcept
@@ -219,6 +238,7 @@ namespace cu_managed
 #endif
     }
 
+    /** Atomically subtract a value and return the previous value. */
     __host__ __device__ T fetch_sub(
         T value,
         std::memory_order order = std::memory_order_seq_cst) const noexcept
@@ -242,6 +262,7 @@ namespace cu_managed
 #endif
     }
 
+    /** Atomically apply bitwise AND and return the previous value. */
     __host__ __device__ T fetch_and(
         T value,
         std::memory_order order = std::memory_order_seq_cst) const noexcept
@@ -265,6 +286,7 @@ namespace cu_managed
 #endif
     }
 
+    /** Atomically apply bitwise OR and return the previous value. */
     __host__ __device__ T fetch_or(
         T value,
         std::memory_order order = std::memory_order_seq_cst) const noexcept
@@ -288,6 +310,7 @@ namespace cu_managed
 #endif
     }
 
+    /** Atomically apply bitwise XOR and return the previous value. */
     __host__ __device__ T fetch_xor(
         T value,
         std::memory_order order = std::memory_order_seq_cst) const noexcept
@@ -311,6 +334,7 @@ namespace cu_managed
 #endif
     }
 
+    /** Atomically store the minimum of the current and supplied value. */
     __host__ __device__ T fetch_min(
         T value,
         std::memory_order order = std::memory_order_seq_cst) const noexcept
@@ -345,6 +369,7 @@ namespace cu_managed
 #endif
     }
 
+    /** Atomically store the maximum of the current and supplied value. */
     __host__ __device__ T fetch_max(
         T value,
         std::memory_order order = std::memory_order_seq_cst) const noexcept
@@ -383,6 +408,7 @@ namespace cu_managed
     T* value_;
   };
 
+  /** Perform a host/device system-scope memory fence. */
   inline __host__ __device__ void system_fence(
       std::memory_order order = std::memory_order_seq_cst) noexcept
   {

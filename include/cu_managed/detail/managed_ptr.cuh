@@ -130,6 +130,14 @@ namespace cu_managed
   template<class T>
   class managed_weak_ptr;
 
+  /**
+   * Shared ownership of a single managed object.
+   *
+   * The control block and object live in managed memory, and copies may be
+   * retained or released concurrently from host and device code using
+   * system-scope reference counting. Concurrent read-only copies are safe;
+   * concurrently mutating the same pointer object is not.
+   */
   template<class T>
   class managed_shared_ptr
   {
@@ -236,13 +244,23 @@ namespace cu_managed
     }
 
     template<class U, class... Args>
+    /** @cond */
     friend CU_MANAGED_SMART_HD managed_shared_ptr<U>
     make_managed_shared(Args&&... args) requires (!std::is_array_v<U>);
+    /** @endcond */
+    /** @cond */
     friend class managed_weak_ptr<T>;
+    /** @endcond */
 
     detail::shared_block<T>* block_ = nullptr;
   };
 
+  /**
+   * Weak observation of an object owned by managed_shared_ptr.
+   *
+   * lock() returns a shared owner when the strong count is still nonzero.
+   * A weak_ptr does not keep the object alive.
+   */
   template<class T>
   class managed_weak_ptr
   {
@@ -344,7 +362,9 @@ namespace cu_managed
     }
 
   private:
+    /** @cond */
     friend class managed_shared_ptr<T>;
+    /** @endcond */
 
     detail::shared_block<T>* block_ = nullptr;
   };
@@ -355,6 +375,7 @@ namespace cu_managed
     return managed_weak_ptr<T>(*this);
   }
 
+  /** Construct a shared managed object with a control block in managed memory. */
   template<class T, class... Args>
   CU_MANAGED_SMART_HD managed_shared_ptr<T> make_managed_shared(Args&&... args)
       requires (!std::is_array_v<T>)
@@ -393,6 +414,14 @@ namespace cu_managed
   // Intrusive strong-reference pointer. The managed type derives from
   // managed_ref_counted<T> and is allocated with new/delete (Object provides
   // the managed allocation path).
+  /**
+   * Intrusive reference-counting base for managed objects.
+   *
+   * Derive from this type to use managed_intrusive_ptr. The count is updated
+   * with system-scope atomics so host and device copies can release
+   * concurrently. The object must be destroyed through the intrusive pointer
+   * or ref_counted release path, not by an unrelated owner.
+   */
   template<class Derived>
   class managed_ref_counted : public Object
   {
@@ -426,6 +455,12 @@ namespace cu_managed
     detail::count_type refs_ = 1u;
   };
 
+  /**
+   * Intrusive shared ownership for types derived from managed_ref_counted.
+   *
+   * Copies adjust the object's embedded reference count with system-scope
+   * atomics. Use make_managed_intrusive() to construct a new object.
+   */
   template<class T>
   class managed_intrusive_ptr
   {
@@ -512,12 +547,15 @@ namespace cu_managed
     CU_MANAGED_SMART_HD explicit managed_intrusive_ptr(T* ptr, adopt_tag) noexcept : ptr_(ptr) {}
 
     template<class U, class... Args>
+    /** @cond */
     friend CU_MANAGED_SMART_HD managed_intrusive_ptr<U>
     make_managed_intrusive(Args&&... args);
+    /** @endcond */
 
     T* ptr_ = nullptr;
   };
 
+  /** Construct a managed_ref_counted object and return an intrusive pointer. */
   template<class T, class... Args>
   CU_MANAGED_SMART_HD managed_intrusive_ptr<T> make_managed_intrusive(
       Args&&... args)
@@ -551,6 +589,13 @@ namespace cu_managed
   // from the managed heap, but all access and reference counting are device
   // scope; the host must not access the control block. Use managed_shared_ptr
   // when ownership spans host and device.
+  /**
+   * Device-only shared ownership using device-scope reference counting.
+   *
+   * The control block and object must not be accessed from host code. Use
+   * managed_shared_ptr when ownership or reference counting must cross the
+   * host/device boundary.
+   */
   template<class T>
   class device_shared_ptr
   {
@@ -642,8 +687,12 @@ namespace cu_managed
     }
 
     template<class U, class... Args>
+    /** @cond */
     friend __device__ device_shared_ptr<U> make_device_shared(Args&&... args);
+    /** @endcond */
+    /** @cond */
     friend class device_weak_ptr<T>;
+    /** @endcond */
 
     __device__ void release() noexcept
     {
@@ -682,6 +731,7 @@ namespace cu_managed
 
   // Device-only weak reference to a device_shared_ptr. It keeps the control
   // block alive without keeping the payload alive.
+  /** Device-only weak observation of a device_shared_ptr. */
   template<class T>
   class device_weak_ptr
   {
@@ -804,6 +854,7 @@ namespace cu_managed
     return device_weak_ptr<T>(*this);
   }
 
+  /** Construct a device-only shared object and its device-scope control block. */
   template<class T, class... Args>
   __device__ device_shared_ptr<T> make_device_shared(Args&&... args)
   {
@@ -825,6 +876,12 @@ namespace cu_managed
   // Device-local unique ownership. This type intentionally has no cross-domain
   // adoption/release bridge; use managed_shared_ptr when ownership must span
   // host and device.
+  /**
+   * Device-local unique ownership.
+   *
+   * The object is created, used, and destroyed on the device. There is
+   * intentionally no host/device ownership handoff for this pointer type.
+   */
   template<class T>
   class device_unique_ptr
   {
@@ -891,11 +948,14 @@ namespace cu_managed
     }
 
     template<class U, class... Args>
+    /** @cond */
     friend __device__ device_unique_ptr<U> make_device_unique(Args&&... args);
+    /** @endcond */
 
     T* ptr_ = nullptr;
   };
 
+  /** Construct a device-local object and return its unique owner. */
   template<class T, class... Args>
   __device__ device_unique_ptr<T> make_device_unique(Args&&... args)
   {
@@ -912,6 +972,12 @@ namespace cu_managed
 #if defined(__CUDACC__)
   // Device-only intrusive reference counting. The count lives in the managed
   // object and uses device-scope atomics; the host must not access it.
+  /**
+   * Device-scope intrusive reference-counting base.
+   *
+   * Derive from this type to use device_intrusive_ptr. The embedded count is
+   * device-scope and must not be accessed by the host.
+   */
   template<class Derived>
   class device_ref_counted : public Object
   {
@@ -946,6 +1012,7 @@ namespace cu_managed
     unsigned int refs_ = 1u;
   };
 
+  /** Device-only intrusive shared ownership for device_ref_counted objects. */
   template<class T>
   class device_intrusive_ptr
   {
@@ -1039,8 +1106,10 @@ namespace cu_managed
     }
 
     template<class U, class... Args>
+    /** @cond */
     friend __device__ device_intrusive_ptr<U>
     make_device_intrusive(Args&&... args);
+    /** @endcond */
 
     T* ptr_ = nullptr;
   };

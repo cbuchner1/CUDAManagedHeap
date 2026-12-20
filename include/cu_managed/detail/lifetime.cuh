@@ -18,6 +18,7 @@
 
 namespace cu_managed
 {
+  /** Construct a T at location using the supplied arguments. */
   template<class T, class... Args>
   __host__ __device__ T* construct_at(T* location, Args&&... args)
   {
@@ -27,18 +28,21 @@ namespace cu_managed
   // Default-initialize in raw storage. Unlike construct_at(location), this does
   // not value-initialize trivial types (for example, an int remains
   // uninitialized). Use this for container element storage.
+  /** Default-initialize a T in raw storage; trivial types remain uninitialized. */
   template<class T>
   __host__ __device__ T* default_construct_at(T* location)
   {
     return ::new (static_cast<void*>(location)) T;
   }
 
+  /** Destroy the object at location. */
   template<class T>
   __host__ __device__ void destroy_at(T* location) noexcept
   {
     location->~T();
   }
 
+  /** Destroy the objects in [first, last). */
   template<class T>
   __host__ __device__ void destroy_range(T* first, T* last) noexcept
   {
@@ -52,6 +56,7 @@ namespace cu_managed
   // Relocate an object into raw storage using move when that is safe for the
   // strong exception guarantee, otherwise copy. This mirrors the usual vector
   // relocation policy.
+  /** Relocate source into raw destination, using move when it is noexcept or no copy exists, otherwise copy. */
   template<class T>
   __host__ __device__ void relocate_construct(T* destination, T& source)
   {

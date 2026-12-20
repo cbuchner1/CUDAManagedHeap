@@ -54,7 +54,7 @@ namespace cu_managed
     }
   } // namespace detail
 
-  // Launch on the default stream.
+  /** Launch a kernel on the default CUDA stream. */
   template <typename Kernel, typename... Args>
   __host__ inline void launchKernel(Kernel kernel, dim3 grid, dim3 block,
                                     Args&&... args)
@@ -62,7 +62,7 @@ namespace cu_managed
     detail::launch(kernel, nullptr, grid, block, std::forward<Args>(args)...);
   }
 
-  // Launch on an explicit CUDA stream.
+  /** Launch a kernel on an explicit CUDA stream. */
   template <typename Kernel, typename... Args>
   __host__ inline void launchKernelOn(Kernel kernel, cudaStream_t stream,
                                       dim3 grid, dim3 block, Args&&... args)

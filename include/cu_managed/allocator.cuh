@@ -7,6 +7,7 @@
 
 namespace cu_managed
 {
+  /** ManagedHeap alias using an explicit parameter list. */
   template<uint pagesize = DefaultHeapConfig::pagesize,
            uint accessblocks = DefaultHeapConfig::accessblocks,
            uint regionsize = DefaultHeapConfig::regionsize,
@@ -18,6 +19,7 @@ namespace cu_managed
       pagesize, accessblocks, regionsize, wastefactor,
       use_coalescing, resetfreedpages, Config>;
 
+  /** ManagedHeap alias using a configuration type. */
   template<class Config>
   using AllocatorFor = detail::ManagedHeap<
       Config::pagesize, Config::accessblocks, Config::regionsize,

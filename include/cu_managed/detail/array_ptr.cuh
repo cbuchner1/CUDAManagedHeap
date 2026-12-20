@@ -70,6 +70,13 @@ namespace cu_managed
   template<class T>
   class managed_weak_ptr<T[]>;
 
+  /**
+   * Shared ownership of a runtime-sized managed array.
+   *
+   * Elements are default-constructed when the array is created and destroyed
+   * as a group when the last strong owner is released. The control block uses
+   * system-scope reference counting and may be copied between host and device.
+   */
   template<class T>
   class managed_shared_ptr<T[]>
   {
@@ -179,13 +186,18 @@ namespace cu_managed
     }
 
     template<class U>
+    /** @cond */
     friend CU_MANAGED_SMART_HD managed_shared_ptr<U> make_managed_shared(
         std::size_t count) requires std::is_unbounded_array_v<U>;
+    /** @endcond */
+    /** @cond */
     friend class managed_weak_ptr<T[]>;
+    /** @endcond */
 
     detail::managed_array_block<T>* block_ = nullptr;
   };
 
+  /** Weak observation of a managed_shared_ptr<T[]> array. */
   template<class T>
   class managed_weak_ptr<T[]>
   {
@@ -287,7 +299,9 @@ namespace cu_managed
     }
 
   private:
+    /** @cond */
     friend class managed_shared_ptr<T[]>;
+    /** @endcond */
 
     detail::managed_array_block<T>* block_ = nullptr;
   };
@@ -299,6 +313,7 @@ namespace cu_managed
     return managed_weak_ptr<T[]>(*this);
   }
 
+  /** Construct a runtime-sized shared managed array of count elements. */
   template<class T>
   CU_MANAGED_SMART_HD managed_shared_ptr<T> make_managed_shared(
       std::size_t count) requires std::is_unbounded_array_v<T>

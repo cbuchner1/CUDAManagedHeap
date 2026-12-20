@@ -136,6 +136,7 @@ namespace cu_managed
     __host__ __device__ ~Object() {}
   };
 
+  /** Deleter that destroys an object and returns storage to an explicit heap. */
   template<class T, class Heap>
   struct heap_deleter
   {
@@ -151,9 +152,11 @@ namespace cu_managed
     }
   };
 
+  /** Host-only unique owner backed by an explicit local heap. */
   template<class T, class Heap>
   using host_unique_ptr_on = std::unique_ptr<T, heap_deleter<T, Heap>>;
 
+  /** Deleter for objects owned by the global managed heap. */
   template<class T>
   struct host_unique_deleter
   {
@@ -166,6 +169,7 @@ namespace cu_managed
     }
   };
 
+  /** Host-owned unique pointer to managed storage. */
   template<class T>
   using host_unique_ptr = std::unique_ptr<T, host_unique_deleter<T>>;
 

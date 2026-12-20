@@ -25,7 +25,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CUDA_STANDARD 20)
 set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 
-project(cudamanagedheap VERSION 0.6.3 LANGUAGES CUDA CXX)
+project(cudamanagedheap VERSION 0.6.4 LANGUAGES CUDA CXX)
 
 find_package(CUDAToolkit REQUIRED)
 
@@ -138,6 +138,8 @@ option(CUDAMANAGEDHEAP_BUILD_TESTS
     "Build CUDAManagedHeap tests" ${BUILD_TESTING})
 option(CUDAMANAGEDHEAP_BUILD_EXAMPLES
     "Build CUDAManagedHeap examples" ON)
+option(CUDAMANAGEDHEAP_BUILD_STRESS_TESTS
+    "Build long-running concurrency stress tests" OFF)
 
 if(CUDAMANAGEDHEAP_BUILD_TESTS AND
    CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
@@ -488,4 +490,80 @@ gtest_discover_tests(test_cudamanagedheap_newdelete_arrays
     TEST_PREFIX "test_cudamanagedheap_newdelete_arrays."
     PROPERTIES RESOURCE_LOCK gpu RUN_SERIAL TRUE
     DISCOVERY_MODE PRE_TEST)
+
+if(CUDAMANAGEDHEAP_BUILD_STRESS_TESTS)
+  add_executable(test_managedheap_stress tests/test_managedheap.cu)
+  cu_managed_configure(test_managedheap_stress)
+  target_compile_definitions(test_managedheap_stress PRIVATE
+      CMH_TEST_ITERATIONS=1000)
+  target_link_libraries(test_managedheap_stress PRIVATE
+      gtest Threads::Threads cu_managed::allocator)
+  target_include_directories(test_managedheap_stress PUBLIC
+      ${CMAKE_CURRENT_SOURCE_DIR})
+  gtest_discover_tests(test_managedheap_stress
+      TEST_PREFIX "test_managedheap_stress."
+      TEST_FILTER "ManagedHeapTest.StressRandomAllocFree:ManagedHeapTest.HostMultiThreadStress:ManagedHeapTest.RandomChurnOnDevice:ManagedHeapTest.ConcurrentLargeAllocations:ManagedHeapTest.ConcurrentHostDeviceAllocFree:ManagedHeapTest.ConcurrentDeviceStreams"
+      PROPERTIES RESOURCE_LOCK gpu RUN_SERIAL TRUE LABELS stress
+      DISCOVERY_MODE PRE_TEST)
+endif()
+
+# Run the test executables under compute-sanitizer when that tool is available
+# alongside the configured CUDA compiler. This is an opt-in developer target,
+# not part of the default CTest run.
+get_filename_component(_cmh_cuda_bin "${CMAKE_CUDA_COMPILER}" DIRECTORY)
+find_program(CMH_COMPUTE_SANITIZER
+    NAMES compute-sanitizer
+    HINTS "${_cmh_cuda_bin}" "${CUDAToolkit_BIN_DIR}")
+if(CMH_COMPUTE_SANITIZER)
+  set(CU_MANAGED_TEST_TARGETS
+      test_managedheap
+      test_managedheap_4k
+      test_managedheap_8k
+      test_managedheap_32k
+      test_managedheap_64k
+      test_managedheap_128k
+      test_managedheap_nocoal
+      test_managedheap_noreset
+      test_managedheap_ab1
+      test_managedheap_ab1_nocoal
+      test_managedheap_ab1_only
+      test_managedheap_rs4_only
+      test_managedheap_wf1_only
+      test_managedheap_ab1_rs4
+      test_managedheap_ab1_wf1
+      test_managedheap_rs4_wf1
+      test_managedheap_ab16
+      test_cudamanagedheap_object
+      test_local_heap
+      test_managedheap_large
+      test_host_api
+      test_stl_allocator
+      test_stl_allocator_cpu
+      test_managed_ptr
+      test_sync
+      test_memory_helpers
+      test_array_ptr
+      test_raw_array_alignment
+      test_atomic
+      test_global_heap
+      test_managedheap_alignment
+      test_cudamanagedheap_newdelete_arrays)
+  if(CUDAMANAGEDHEAP_BUILD_STRESS_TESTS)
+    list(APPEND CU_MANAGED_TEST_TARGETS test_managedheap_stress)
+  endif()
+  set(_cmh_sanitizer_commands)
+  foreach(_cmh_test IN LISTS CU_MANAGED_TEST_TARGETS)
+    list(APPEND _cmh_sanitizer_commands
+        COMMAND "${CMH_COMPUTE_SANITIZER}" --tool memcheck
+                --error-exitcode=99
+                "$<TARGET_FILE:${_cmh_test}>" --gtest_color=no)
+  endforeach()
+  add_custom_target(cu_managed_check_sanitizers
+      ${_cmh_sanitizer_commands}
+      DEPENDS ${CU_MANAGED_TEST_TARGETS}
+      USES_TERMINAL VERBATIM)
+else()
+  message(STATUS
+      "compute-sanitizer not found; cu_managed_check_sanitizers target is unavailable")
+endif()
 endif()

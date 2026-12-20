@@ -25,6 +25,14 @@
 
 namespace cu_managed
 {
+  /**
+   * Runtime-sized unique ownership of uninitialized element storage.
+   *
+   * The allocation policy is an explicit template parameter. The default
+   * allocation_fallback::none requires the managed heap; host_malloc permits
+   * the host fallback used by allocate_raw(). Elements are not constructed by
+   * this class; construct and destroy them explicitly.
+   */
   template<class T, allocation_fallback Fallback = allocation_fallback::none>
   class managed_raw_array
   {
@@ -127,6 +135,7 @@ namespace cu_managed
     std::size_t size_ = 0;
   };
 
+  /** Allocate uninitialized element storage with the selected fallback policy. */
   template<class T, allocation_fallback Fallback = allocation_fallback::none>
   __host__ __device__ managed_raw_array<T, Fallback> make_managed_raw_array(
       std::size_t count)

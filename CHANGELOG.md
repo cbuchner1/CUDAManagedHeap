@@ -1,6 +1,14 @@
 Change Log / Release Log for CUDAManagedHeap
 ============================================
 
+**Version 0.6.4 — 2026-12-20**
+
+- Expand Doxygen developer documentation for the main API surfaces: managed and device smart pointers, runtime arrays, raw allocation, lifetime utilities, synchronization, atomics, host API, global heap lifecycle, allocators, and launch helpers.
+- Include public smart-pointer and memory implementation headers in the generated API reference while excluding internal allocator implementation headers.
+- Add the centered project logo to the README.
+- Document the Doxygen filtering and public API reference coverage.
+- Add the opt-in `CUDAMANAGEDHEAP_BUILD_STRESS_TESTS` stress tier and the `cu_managed_check_sanitizers` developer target.
+
 **Version 0.6.3 — 2026-12-19**
 
 - Add the public `<cu_managed/atomic.cuh>` system-scope atomic facade with `system_atomic_ref` and `system_fence`.

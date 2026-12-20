@@ -1,5 +1,9 @@
 # Cuda Managed Heap
 
+<p align="center">
+  <img src="images/cudaManagedHeap_Logo.png" alt="CUDAManagedHeap logo" width="512">
+</p>
+
 A heap for CUDA using managed memory space that works for CPU and GPU objects alike.
 
 
