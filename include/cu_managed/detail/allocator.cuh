@@ -94,6 +94,19 @@ namespace cu_managed
     // reject use from a different device.
     __host__ __device__ int device() const { return _device; }
 
+    // True when a pointer lies inside this heap's reserved arena. This is a
+    // coarse ownership check used by the pointer-only host fallback path; it
+    // does not validate that the pointer is a live allocation or a chunk start.
+    __host__ bool contains(const void* ptr) const noexcept
+    {
+      if(ptr == nullptr || _pool == nullptr)
+        return false;
+      const auto begin = reinterpret_cast<std::uintptr_t>(_pool);
+      const auto end = begin + static_cast<std::uintptr_t>(_memsize);
+      const auto value = reinterpret_cast<std::uintptr_t>(ptr);
+      return value >= begin && value < end;
+    }
+
     // Page-table chunk sizes are 32-bit by default. Large-allocation mode
     // stores them in 64 bits, which costs four extra bytes per PTE and 64-bit
     // atomics on the page-based paths.

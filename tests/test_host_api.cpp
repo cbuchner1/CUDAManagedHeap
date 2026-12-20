@@ -4,6 +4,8 @@
 
 #include <cu_managed/cuda_error.cuh>
 #include <cu_managed/host.hpp>
+#include <cu_managed/memory>
+#include <cu_managed/object.cuh>
 
 #include <gtest/gtest.h>
 
@@ -23,6 +25,21 @@ struct Counted
 
 int Counted::constructed = 0;
 int Counted::destroyed = 0;
+
+struct alignas(64) AlignedObject : cu_managed::Object
+{
+  int value = 9;
+};
+
+struct alignas(64) HostOnlyOverAligned
+{
+  int value = 0;
+};
+
+static_assert(cu_managed::is_supported_allocation_v<
+                  HostOnlyOverAligned, cu_managed::allocation_fallback::host_only>);
+static_assert(!cu_managed::is_supported_allocation_v<
+                  HostOnlyOverAligned, cu_managed::allocation_fallback::none>);
 
 struct Throwing
 {
@@ -97,11 +114,80 @@ TEST_F(HostApiTest, ArrayConstructionAndExceptionSafety)
   EXPECT_EQ(Throwing::constructed, 2);
 }
 
+class HostFallbackTest : public ::testing::Test
+{
+protected:
+  void SetUp() override
+  {
+    if(cu_managed::host::heapInitialized())
+      cu_managed::host::destroyHeap();
+  }
+
+  void TearDown() override
+  {
+    if(cu_managed::host::heapInitialized())
+      cu_managed::host::destroyHeap();
+  }
+};
+
+TEST_F(HostFallbackTest, AlignedObjectAllocatedBeforeHeapCanBeDeletedAfter)
+{
+  if(!cu_managed::host::available())
+    GTEST_SKIP() << "no CUDA device with managed memory";
+
+  ASSERT_FALSE(cu_managed::host::heapInitialized());
+  AlignedObject* object = new AlignedObject();
+  ASSERT_NE(object, nullptr);
+  EXPECT_EQ(reinterpret_cast<std::uintptr_t>(object) % alignof(AlignedObject), 0u);
+  cu_managed::host::initHeap(8U * 1024U * 1024U);
+  delete object;
+}
+
+TEST_F(HostFallbackTest, AlignedObjectRejectedWhenHeapCannotSatisfyAlignment)
+{
+  if(!cu_managed::host::available())
+    GTEST_SKIP() << "no CUDA device with managed memory";
+
+  cu_managed::host::initHeap(8U * 1024U * 1024U);
+  EXPECT_THROW(new AlignedObject(), std::bad_alloc);
+}
+
+TEST_F(HostFallbackTest, HostOnlyPolicyAllowsOverAlignedHostStorage)
+{
+  if(!cu_managed::host::available())
+    GTEST_SKIP() << "no CUDA device with managed memory";
+
+  cu_managed::host::initHeap(8U * 1024U * 1024U);
+  auto storage = cu_managed::make_managed_raw_array<
+      HostOnlyOverAligned, cu_managed::allocation_fallback::host_only>(2);
+  ASSERT_TRUE(storage);
+  EXPECT_EQ(reinterpret_cast<std::uintptr_t>(storage.data()) %
+                alignof(HostOnlyOverAligned),
+            0u);
+  cu_managed::construct_at(storage.data(), HostOnlyOverAligned{7});
+  EXPECT_EQ(storage.data()->value, 7);
+  cu_managed::destroy_at(storage.data());
+}
+
+TEST_F(HostFallbackTest, MallocFallbackPointerSurvivesHeapInitialization)
+{
+  if(!cu_managed::host::available())
+    GTEST_SKIP() << "no CUDA device with managed memory";
+
+  void* pointer = cu_managed::host::allocate_or_malloc(64);
+  ASSERT_NE(pointer, nullptr);
+  cu_managed::host::initHeap(8U * 1024U * 1024U);
+  cu_managed::host::deallocate_or_free(pointer);
+}
+
 TEST(CudaErrorHelper, CheckedCallsAndErrors)
 {
   EXPECT_NO_THROW(CUDA_CHECKED_CALL(cudaSuccess));
-  (void)cudaGetLastError();
-  EXPECT_NO_THROW(CUDA_CHECK_ERROR());
+  if(cu_managed::host::available())
+  {
+    (void)cudaGetLastError();
+    EXPECT_NO_THROW(CUDA_CHECK_ERROR());
+  }
 
   EXPECT_THROW(CUDA::checkError(cudaErrorInvalidValue, "cuda_error_test", 7),
                CUDA::error);

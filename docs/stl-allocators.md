@@ -21,8 +21,11 @@ a kernel; pass `data()` and the element count.
 
 `cu_managed::stl_allocator<T>` chooses its backing heap at construction:
 
-- if the global managed heap is initialized, allocations use that heap;
-- otherwise allocations use the ordinary C++ `std::allocator` fallback.
+- with the default `host_malloc` policy, the allocator chooses at construction:
+  managed when the global heap is initialized, otherwise the ordinary C++
+  `std::allocator` fallback;
+- `none` requires the managed heap;
+- `host_only` always uses ordinary host allocation.
 
 You can force a mode explicitly:
 

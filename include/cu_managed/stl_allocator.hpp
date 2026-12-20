@@ -8,6 +8,7 @@
 // containers whose element storage should be visible to CUDA kernels through
 // the managed/UVA mapping. The container object itself remains host-side.
 
+#include <cu_managed/allocation_policy.hpp>
 #include <cu_managed/host.hpp>
 
 #include <cstddef>
@@ -27,7 +28,7 @@ namespace cu_managed
    * for host-side containers whose element storage should be visible to CUDA
    * kernels; the container object itself remains host-side.
    */
-  template<class T>
+  template<class T, allocation_fallback Fallback = allocation_fallback::host_malloc>
   class stl_allocator
   {
   public:
@@ -42,18 +43,31 @@ namespace cu_managed
     template<class U>
     struct rebind
     {
-      using other = stl_allocator<U>;
+      using other = stl_allocator<U, Fallback>;
     };
 
-    // The default allocator follows the heap state at construction time:
+    // The default policy follows the heap state at construction time:
     // managed when a global heap is active, otherwise the ordinary C++ heap.
-    stl_allocator() noexcept : managed_(host::heapInitialized()) {}
+    // `none` always requires the heap; `host_only` always uses the host heap.
+    stl_allocator() noexcept
+        : managed_(Fallback == allocation_fallback::host_malloc
+                       ? host::heapInitialized()
+                       : Fallback == allocation_fallback::none)
+    {
+    }
 
-    // Explicitly select the managed or ordinary host heap.
-    explicit stl_allocator(bool managed) noexcept : managed_(managed) {}
+    // Explicitly select the managed or ordinary host heap for the
+    // host_malloc policy. `none` always requires managed storage and
+    // `host_only` always uses ordinary host storage.
+    explicit stl_allocator(bool managed) noexcept
+        : managed_(Fallback == allocation_fallback::host_malloc
+                       ? managed
+                       : Fallback == allocation_fallback::none)
+    {
+    }
 
     template<class U>
-    stl_allocator(const stl_allocator<U>& other) noexcept
+    stl_allocator(const stl_allocator<U, Fallback>& other) noexcept
         : managed_(other.managed_)
     {
     }
@@ -65,16 +79,23 @@ namespace cu_managed
       if(count == 0)
         count = 1;
 
-      if(!managed_)
-        return std::allocator<T>{}.allocate(count);
-
-      if constexpr (alignof(T) > heap_config::dataAlignment)
+      if constexpr(Fallback == allocation_fallback::host_only)
       {
-        throw std::bad_alloc();
+        return std::allocator<T>{}.allocate(count);
       }
       else
       {
-        return static_cast<T*>(host::allocate(count * sizeof(T)));
+        if(!managed_)
+          return std::allocator<T>{}.allocate(count);
+
+        if constexpr (!is_supported_allocation_v<T, allocation_fallback::none>)
+        {
+          throw std::bad_alloc();
+        }
+        else
+        {
+          return static_cast<T*>(host::allocate(count * sizeof(T)));
+        }
       }
     }
 
@@ -82,7 +103,11 @@ namespace cu_managed
     {
       if(ptr == nullptr)
         return;
-      if(managed_)
+      if constexpr(Fallback == allocation_fallback::host_only)
+      {
+        std::allocator<T>{}.deallocate(ptr, count);
+      }
+      else if(managed_)
       {
         try
         {
@@ -108,19 +133,19 @@ namespace cu_managed
     bool managed() const noexcept { return managed_; }
 
     template<class U>
-    bool operator==(const stl_allocator<U>& other) const noexcept
+    bool operator==(const stl_allocator<U, Fallback>& other) const noexcept
     {
       return managed_ == other.managed_;
     }
 
     template<class U>
-    bool operator!=(const stl_allocator<U>& other) const noexcept
+    bool operator!=(const stl_allocator<U, Fallback>& other) const noexcept
     {
       return !(*this == other);
     }
 
   private:
-    template<class U>
+    template<class U, allocation_fallback OtherFallback>
     friend class stl_allocator;
 
     bool managed_ = false;

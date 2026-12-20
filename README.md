@@ -59,7 +59,13 @@ See [Managed smart pointers](docs/managed-smart-pointers.md) for requirements, a
 - `<cu_managed/memory>` — `construct_at`, `default_construct_at`, `destroy_at`,
   `destroy_range`, `relocate_construct`, explicit-fallback raw allocation,
   provenance-aware `raw_allocation`, RAII `managed_raw_allocation`, runtime
-  shared/raw arrays, and `is_heap_aligned_v<T>`.
+  shared/raw arrays, `is_heap_aligned_v<T>`, and the policy-aware
+  `is_supported_allocation_v<T, Fallback>`.
+- `<cu_managed/allocation_policy.hpp>` — the `allocation_fallback` policy
+  (`none`, `host_malloc`, `host_only`) and alignment-support queries.
+- CPU-only clients can consume the standalone `cu_managed_host` package
+  (`cu_managed_host::host_only`) without CUDA; see
+  [CMake integration](docs/cmake-integration.md#host-only-package).
 
 See [Memory utilities](docs/memory-utilities.md) and
 [Synchronization](docs/synchronization.md).
@@ -70,6 +76,22 @@ ScatterAlloc paper and which differences were inherited from the HZDR fork.
 Known structural, concurrency, performance, and API weaknesses—together with
 hardening guidance—are documented in [WEAKNESSES.md](WEAKNESSES.md).
 
+
+## Compatibility
+
+The CUDA heap and its CPU-only host package share one version. Consumer
+libraries require the exact release because the default heap configuration and
+host ABI are compile-time properties.
+
+| Consumer | Release | Required package |
+|---|---|---|
+| codextest (Jacusi) | 0.5.0 | `cu_managed 0.6.6 EXACT` (CUDA) or `cu_managed_host 0.6.6 EXACT` (CPU-only) |
+| cuSTL | 0.4.0 | `cu_managed 0.6.6 EXACT` (CUDA) or `cu_managed_host 0.6.6 EXACT` (CPU-only) |
+
+All targets contributing managed/device code to one final link must use the
+same generated `cu_managed::heap_config`. Applications own the global heap
+lifecycle and the opt-in global device `new`/`delete` replacement; libraries
+should use the managed-object path and explicit allocation APIs instead.
 
 ## Heap size and metadata overhead
 
@@ -176,7 +198,7 @@ clang; use the presets (or pass `CMAKE_CUDA_COMPILER` explicitly) to choose nvcc
 
 * support for multiple allocation arenas depending on e.g. the allocation size.
 
-* Extending the stress tests to longer randomized runs and optional host-only builds.
+* Extending the stress tests to longer randomized runs.
 
 * Multi-device support: a per-device heap map or explicit per-device heap
   contexts, with device-ID guards and one heap per device.

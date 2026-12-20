@@ -16,6 +16,7 @@
 #include <cu_managed/alignment.hpp>
 
 #include <cstddef>
+#include <cstdlib>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -151,5 +152,55 @@ namespace cu_managed
         throw;
       }
     }
+
+#if defined(CU_MANAGED_HOST_ONLY)
+
+  // Host-only package implementation. There is no managed heap, CUDA runtime,
+  // or device code in this build. Host-fallback allocation is available;
+  // strict managed allocation fails as it would in a CUDA build without an
+  // initialized heap.
+  inline bool available() noexcept { return false; }
+  inline bool heapInitialized() noexcept { return false; }
+
+  inline void initHeap(std::size_t, std::size_t)
+  {
+    throw std::logic_error(
+        "cu_managed: the host-only package has no managed heap");
+  }
+
+  inline bool initHeapIfAvailable(std::size_t, std::size_t)
+  {
+    return false;
+  }
+
+  inline void reinitHeap()
+  {
+    throw std::logic_error(
+        "cu_managed: the host-only package has no managed heap");
+  }
+
+  inline void destroyHeap() {}
+
+  inline void* allocate(std::size_t)
+  {
+    throw std::bad_alloc();
+  }
+
+  inline void deallocate(void*) {}
+
+  inline void* try_allocate(std::size_t) noexcept { return nullptr; }
+  inline void try_deallocate(void*) noexcept {}
+
+  inline void* allocate_or_malloc(std::size_t bytes)
+  {
+    return std::malloc(bytes == 0 ? 1 : bytes);
+  }
+
+  inline void deallocate_or_free(void* ptr) noexcept
+  {
+    std::free(ptr);
+  }
+
+#endif // CU_MANAGED_HOST_ONLY
   } // namespace host
 } // namespace cu_managed

@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: MIT
+#
+# Copyright (C) 2026 Christian Buchner
+
+name: Host-only
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Configure host-only package
+        run: >
+          cmake -S host -B build/host
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_INSTALL_PREFIX=${PWD}/build/host-install
+
+      - name: Build and test host-only package
+        run: |
+          cmake --build build/host -j 2
+          ctest --test-dir build/host --output-on-failure
+
+      - name: Install host-only package
+        run: cmake --install build/host
+
+      - name: Verify host-only consumer package
+        run: |
+          mkdir -p build/host-consumer
+          cat > build/host-consumer/CMakeLists.txt <<'CONSUMER'
+          cmake_minimum_required(VERSION 3.20)
+          project(host_consumer LANGUAGES CXX)
+          find_package(cu_managed_host 0.6.6 EXACT CONFIG REQUIRED)
+          add_executable(host_consumer consumer.cpp)
+          target_link_libraries(host_consumer PRIVATE cu_managed_host::host_only)
+          CONSUMER
+          cat > build/host-consumer/consumer.cpp <<'CONSUMER'
+          #include <cu_managed/memory>
+          #include <cu_managed/object.cuh>
+          #include <cu_managed/stl_allocator.hpp>
+          #include <cassert>
+          #include <vector>
+          struct T : cu_managed::Object { int value = 4; };
+          int main() {
+            T* object = new T();
+            assert(object->value == 4);
+            delete object;
+            std::vector<int, cu_managed::stl_allocator<int>> values(2, 5);
+            assert(values[1] == 5);
+          }
+          CONSUMER
+          cmake -S build/host-consumer -B build/host-consumer/build \
+            -DCMAKE_PREFIX_PATH=${PWD}/build/host-install
+          cmake --build build/host-consumer/build -j 2
+          ./build/host-consumer/build/host_consumer

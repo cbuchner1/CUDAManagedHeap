@@ -29,8 +29,8 @@ All are `__host__ __device__`.
 | Need | API |
 |---|---|
 | Host-only, require the managed heap | `host::allocate` |
-| Host-only, managed heap with malloc fallback | `host::allocate_or_malloc` |
-| Host/device, explicit fallback policy | `allocate_bytes<allocation_fallback>` |
+| Host-only, managed heap with malloc fallback | `host::allocate_or_malloc` (pointer-only; prefer provenance APIs) |
+| Host/device, explicit fallback policy | `allocate_bytes<allocation_fallback>` (pointer-only; prefer provenance APIs) |
 | Host/device, track the source for release | `allocate_raw` / `raw_allocation` |
 | RAII owner for raw bytes | `managed_raw_allocation` / `make_managed_raw_allocation` |
 | Raw bytes, non-throwing host layer | `try_allocate` / `try_deallocate` |
@@ -56,15 +56,26 @@ cu_managed::deallocate_bytes<
 
 | Policy | Host | Device |
 |---|---|---|
-| `allocation_fallback::host_malloc` | Managed heap if active, otherwise `malloc` | Managed heap; no device fallback |
+| `allocation_fallback::host_malloc` | Managed heap if active, otherwise `malloc`/`aligned_alloc` | Managed heap; no device fallback |
 | `allocation_fallback::none` | Managed heap only; throws if unavailable | Managed heap; failure traps |
+| `allocation_fallback::host_only` | Always host allocation; works in the CPU-only package | Traps; host-only policy |
 
-`allocate_bytes` throws `std::bad_alloc` on host failure for both policies;
+`allocate_bytes` throws `std::bad_alloc` on host failure for all policies;
 device failure traps. Zero bytes are rounded to one byte.
 
-`deallocate_bytes` uses the same policy and, for `host_malloc`, infers the
-source from the current heap state. That is only safe while the heap lifetime
-and device binding are unchanged. Use `allocate_raw` when that may not hold.
+`allocate_bytes`/`deallocate_bytes` are pointer-only compatibility helpers.
+They infer the source from heap state for `host_malloc`, so they should only be
+used while the heap lifetime and device binding are stable. New code should
+use `allocate_raw`/`deallocate_raw` or `managed_raw_allocation`, which carry
+provenance. `deallocate_or_free()` now recognizes managed pointers by checking
+whether they lie in the active arena, which makes host-fallback allocations
+safe when a heap is initialized later; it still cannot make a pointer valid
+after the heap that owns it has been destroyed.
+
+`is_supported_allocation_v<T, Fallback>` reports the compile-time alignment
+contract for the selected policy. `none` and `host_malloc` are limited by
+`heap_config::dataAlignment`; `host_only` can use larger host alignments through
+`aligned_alloc`. `is_heap_aligned_v<T>` is the `none`-policy shorthand.
 
 ### Provenance-aware allocation
 
@@ -95,12 +106,13 @@ initialized or destroyed. Managed allocations still require the managed heap to
 outlive them.
 
 `allocate_raw` accepts an optional alignment (default 1). The alignment must be
-a nonzero power of two; host calls throw `std::bad_alloc` for an invalid
-alignment or an alignment exceeding the configured heap alignment, while device
-calls trap. With no active heap, the host fallback uses `malloc` for alignments
-up to `alignof(std::max_align_t)` and `aligned_alloc` for larger alignments;
-the reported source remains `host_malloc`. An active heap must satisfy the
-requested alignment.
+a nonzero power of two. For `none` and `host_malloc`, an active managed heap
+must satisfy the requested alignment; an over-aligned request throws on the
+host and traps on the device. With no active heap, `host_malloc` uses `malloc`
+for alignments up to `alignof(std::max_align_t)` and `aligned_alloc` for larger
+alignments; `host_only` always uses that host path. The reported source is
+recorded as `host_malloc`, which is the raw-allocation source used by both host
+paths.
 
 ## Runtime arrays
 
@@ -121,11 +133,12 @@ uninitialized storage and delegates its lifetime to `managed_raw_allocation`.
 It provides `data()`, `size()`, `empty()`, `release()`, `reset()`, and
 `swap()`. The default policy is `allocation_fallback::none`
 (strict managed heap); use `managed_raw_array<T, allocation_fallback::host_malloc>`
-for the same host fallback as `allocate_raw<host_malloc>`. It passes `alignof(T)`
-to the raw allocator, so over-aligned host fallback storage uses aligned host
-allocation. `release()` returns a provenance-carrying `raw_allocation`, not a
-bare pointer, so the released pointer can be destroyed through
-`deallocate_raw`.
+for managed-or-host fallback, or `managed_raw_array<T,
+allocation_fallback::host_only>` for guaranteed host storage (including the
+CPU-only package and over-aligned host types). It passes `alignof(T)` to the
+raw allocator, so aligned host fallback storage uses `aligned_alloc`.
+`release()` returns a provenance-carrying `raw_allocation`, not a bare pointer,
+so the released pointer can be destroyed through `deallocate_raw`.
 
 ### Shared constructed arrays
 

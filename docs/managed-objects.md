@@ -34,7 +34,15 @@ cross-deletion, scalar `new`/`delete`, and `new[]`/`delete[]` are supported.
 through their concrete type; deleting through an `Object*` is intentionally
 rejected. A derived destructor must be accessible (the example declares a
 public one). Allocation alignment follows the configured heap alignment
-(`cu_managed::heap_config::dataAlignment`, 16 bytes by default).
+(`cu_managed::heap_config::dataAlignment`, 16 bytes by default). Host fallback
+uses aligned host allocation for over-aligned types; an active heap rejects an
+over-aligned request rather than returning under-aligned storage.
+
+The allocation policy is selectable with
+`cu_managed::BasicObject<allocation_fallback>`: `Object` is the compatibility
+default (managed-or-host fallback), `ManagedObject` requires the managed heap,
+and `HostOnlyObject` always uses host storage. The CPU-only `cu_managed_host`
+package defines `Object` as a host-only object.
 
 For host-side temporary objects, `make_host_unique<T>()` constructs the
 object in the global managed heap and returns an owning `std::unique_ptr`:
@@ -72,8 +80,10 @@ member allocations.
 - Keep the object layout device-compatible. Host-only members such as
   `std::string`, host pointers, host locks, and host-only virtual behavior are
   not usable from device code.
-- Alignments above `cu_managed::heap_config::dataAlignment` are not supported by
-  the inherited allocation operators.
+- Alignments above `cu_managed::heap_config::dataAlignment` are supported only
+  while the managed heap is inactive (host fallback); an active heap rejects
+  them. Use `ManagedObject`/`HostOnlyObject` to make the fallback policy
+  explicit.
 - Call `cu_managed::initHeap()` before constructing objects on either host or
   device.
 - Clang's cross-translation-unit `<<<>>>` launch limitation remains separate

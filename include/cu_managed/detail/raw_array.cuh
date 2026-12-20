@@ -114,8 +114,8 @@ namespace cu_managed
   private:
     __host__ __device__ void allocate(std::size_t count)
     {
-      static_assert(alignof(T) <= heap_config::dataAlignment,
-                    "T requires more alignment than the managed heap provides");
+      static_assert(is_supported_allocation_v<T, Fallback>,
+                    "T's alignment is not supported by the selected allocation policy");
       if(count == 0)
         return;
 

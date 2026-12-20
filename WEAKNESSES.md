@@ -6,8 +6,15 @@ review checklist and a guide for future changes, not as a claim that the tested
 paths are incorrect. The current suite covers 17 heap configurations and 24
 tests per configuration (408 CTest cases), plus nine managed-object tests,
 three alignment tests, five array new/delete tests, eight global-heap tests,
-four local-heap tests, four host-only API tests, one `cu_managed_main`
-example test, three large-allocation tests, one link-time configuration identity test, and one install-tree consumer test covering default, non-default, and large configurations, three STL allocator tests, one STL-allocator example test, thirteen managed smart-pointer tests, six managed smart-pointer example tests, six system-mutex tests, one memory-helper test, five array-pointer tests, one raw-array alignment test, four system-atomic tests, one negative compile test, and two memory/synchronization example tests (490 total).
+four local-heap tests, five host-only API tests, one CUDA error-helper test,
+four host-fallback object tests, one `cu_managed_main` example test, three
+large-allocation tests, one link-time configuration identity test, and one
+install-tree consumer test covering default, non-default, and large
+configurations, three STL allocator tests, one STL-allocator example test,
+thirteen managed smart-pointer tests, six managed smart-pointer example tests,
+six system-mutex tests, one memory-helper test, five array-pointer tests, one
+raw-array alignment test, four system-atomic tests, one negative compile test,
+and two memory/synchronization example tests (495 total).
 
 ## Summary
 
@@ -227,8 +234,9 @@ managed pages according to its own heuristics.
 
 ### Weakness
 
-- `alloc(uint)` limits a single request to 4 GiB and alignment arithmetic can
-  overflow near `UINT_MAX`.
+- Allocation-size and alignment/padding arithmetic can still overflow near
+  `SIZE_MAX`; large-allocation mode removes the 4 GiB single-request limit but
+  not arithmetic-validation requirements.
 - `getAvailableSlots(size_t)` casts large sizes to `uint32_t`.
 - `dealloc` has no ownership/size validation and no double-free detection.
 - `ManagedHeap` allocates its pool before launching the init kernel; if init
@@ -252,7 +260,7 @@ managed pages according to its own heuristics.
 
 ## 9. Test coverage gaps
 
-The 399-case suite is strong for one GPU and several heap geometries, but it
+The 495-case suite is strong for one GPU and several heap geometries, but it
 does not yet cover:
 
 - physical lazy backing (host RSS/device residency measurements);

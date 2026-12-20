@@ -33,7 +33,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CUDA_STANDARD 20)
 set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 
-project(cudamanagedheap VERSION 0.6.5 LANGUAGES CUDA CXX)
+project(cudamanagedheap VERSION 0.6.6 LANGUAGES CUDA CXX)
 
 find_package(CUDAToolkit REQUIRED)
 
@@ -67,6 +67,19 @@ endif()
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
+option(CUDAMANAGEDHEAP_VERSIONED_INSTALL
+    "Install headers and CMake packages under versioned directories" OFF)
+if(CUDAMANAGEDHEAP_VERSIONED_INSTALL)
+    set(CMH_INSTALL_VERSION_SUFFIX "-${PROJECT_VERSION}")
+    set(CMH_INSTALL_INCLUDEDIR
+        "${CMAKE_INSTALL_INCLUDEDIR}/cu_managed${CMH_INSTALL_VERSION_SUFFIX}")
+else()
+    set(CMH_INSTALL_VERSION_SUFFIX "")
+    set(CMH_INSTALL_INCLUDEDIR "${CMAKE_INSTALL_INCLUDEDIR}")
+endif()
+set(CMH_PACKAGE_INSTALL_DIR
+    "${CMAKE_INSTALL_LIBDIR}/cmake/cu_managed${CMH_INSTALL_VERSION_SUFFIX}")
+
 # Header-only library target. The stable include prefix is <cu_managed/...>.
 add_library(cu_managed_allocator INTERFACE)
 set_target_properties(cu_managed_allocator PROPERTIES
@@ -75,7 +88,7 @@ set_target_properties(cu_managed_allocator PROPERTIES
 add_library(cu_managed::allocator ALIAS cu_managed_allocator)
 target_include_directories(cu_managed_allocator INTERFACE
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+    $<INSTALL_INTERFACE:${CMH_INSTALL_INCLUDEDIR}>
 )
 target_compile_features(cu_managed_allocator INTERFACE
     cxx_std_20
@@ -99,12 +112,9 @@ target_link_libraries(cu_managed_new_delete INTERFACE
 
 include(cmake/cu_managedHelpers.cmake)
 
-set(CMH_PACKAGE_INSTALL_DIR
-    ${CMAKE_INSTALL_LIBDIR}/cmake/cu_managed)
-
 install(TARGETS cu_managed_allocator cu_managed_new_delete
     EXPORT cu_managedTargets)
-install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(DIRECTORY include/ DESTINATION ${CMH_INSTALL_INCLUDEDIR})
 install(FILES cmake/cu_managedHelpers.cmake
     cmake/cu_managed_heap_config.hpp.in
     DESTINATION ${CMH_PACKAGE_INSTALL_DIR})
@@ -122,12 +132,16 @@ configure_package_config_file(
 write_basic_package_version_file(
     ${CMAKE_CURRENT_BINARY_DIR}/cu_managedConfigVersion.cmake
     VERSION ${PROJECT_VERSION}
-    COMPATIBILITY SameMajorVersion)
+    COMPATIBILITY ExactVersion)
 install(FILES
     ${CMAKE_CURRENT_BINARY_DIR}/cu_managedConfig.cmake
     ${CMAKE_CURRENT_BINARY_DIR}/cu_managedConfigVersion.cmake
     DESTINATION ${CMH_PACKAGE_INSTALL_DIR})
 install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/cu_managed)
+
+# The CPU-only host-fallback package is also configureable as a standalone
+# project (cmake -S host -B ...), which does not need CUDA at all.
+add_subdirectory(host)
 
 # Also make a build-tree package usable via find_package(cu_managed).
 export(EXPORT cu_managedTargets

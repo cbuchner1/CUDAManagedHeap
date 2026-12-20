@@ -37,7 +37,7 @@ namespace cu_managed
     // Percentage of currently free device memory used as the default upper
     // bound of the global heap's preallocated pool. Only the global heap uses
     // this value; ManagedHeap takes maxmemsize as a constructor argument.
-    static constexpr unsigned maxPoolPercent = 90;
+    static constexpr unsigned maxPoolPercent = 50;
 
     // A stable signature lets initHeap() reject a process that mixed TUs with
     // different configurations.

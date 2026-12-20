@@ -151,7 +151,7 @@ the original TU Graz 1.0.1 code and the HZDR fork defaulted to 4 KiB. To use
 
 `cu_managed::initHeap(memsize)` keeps `memsize` (8 MiB by default) as the
 initially active part of the arena. If no explicit `maxmemsize` is passed, the
-upper bound is `maxPoolPercent` (90 %) of the device memory reported as free by
+upper bound is `maxPoolPercent` (50 % by default) of the device memory reported as free by
 `cudaMemGetInfo()` at initialization time, so the heap can grow on demand up to
 most of the memory that is actually available rather than a fixed 8 MiB. The
 remaining headroom is left for the CUDA context, cuBLAS/cuSolver workspaces, and
@@ -199,7 +199,7 @@ addressing limits, but several limits matter:
   full device residency.
 * **Linux managed-memory behaviour:** on Linux, `cudaMallocManaged()` reserves
   virtual address space and pages normally become resident on demand when
-  concurrent managed access is supported. A 90 %-of-free reservation is
+  concurrent managed access is supported. A 50 %-of-free reservation is
   therefore usually accepted on modern Turing-or-newer GPUs, but it still counts
   against the memory budget seen by `cudaMalloc()` and by other contexts and
   processes. On systems without managed-memory oversubscription, under MIG/MPS
@@ -220,7 +220,7 @@ numregions = memsize / (regionsize * (sizeof(PTE) + pagesize) + sizeof(uint))
 numpages   = numregions * regionsize
 ```
 
-with `sizeof(PTE) == 12` bytes. `regionsize` is the number of pages per metadata
+with `sizeof(PTE)` equal to 16 bytes in the default large-allocation mode (12 bytes when large allocations are disabled). `regionsize` is the number of pages per metadata
 region, and `numpages / accessblocks` must be at least 1.
 
 These pool-dependent constraints cannot be checked at compile time because

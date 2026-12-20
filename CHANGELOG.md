@@ -1,6 +1,15 @@
 Change Log / Release Log for CUDAManagedHeap
 ============================================
 
+**Version 0.6.6 — 2026-12-20**
+
+- Add `allocation_fallback::host_only`, `is_supported_allocation_v<T, Fallback>`, and policy-aware alignment checks for raw arrays, host allocation, and `Object`.
+- Make `Object` allocation alignment-aware for host/device-over-aligned types, add `BasicObject` policies (`Object`, `ManagedObject`, `HostOnlyObject`), and use arena ownership checking for host pointer-only fallback deletion.
+- Lower the default `maxPoolPercent` from 90 to 50 for a less aggressive automatic arena reservation.
+- Add the standalone CUDA-free `cu_managed_host` package and target, with a host-fallback smoke test.
+- Add `CUDAMANAGEDHEAP_VERSIONED_INSTALL` and switch CMake package compatibility to `ExactVersion`.
+- Add the compatibility matrix for the codextest/Jacusi and cuSTL consumers.
+
 **Version 0.6.5 — 2026-12-20**
 
 - Enable `LARGE_ALLOCATIONS` by default, using 64-bit page-table chunk sizes and permitting single allocations above 4 GiB.

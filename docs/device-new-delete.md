@@ -64,7 +64,15 @@ Raw array storage without construction is available as
 
 Both forms assume `alignof(T) <= cu_managed::heap_config::dataAlignment`.
 `allocate_array<T>` requires a default constructor; like `new T[n]`, it leaves
-scalar elements uninitialized. Large-allocation mode is enabled by default, so
+scalar elements uninitialized. `cu_managed::Object` and its device-new
+replacements honour over-aligned object types through the aligned host
+allocation path; while the managed heap is active, a type whose alignment
+exceeds the configured heap alignment is rejected with `std::bad_alloc` (or a
+device trap) rather than silently returned under-aligned. Host-fallback
+`Object` allocations made before heap initialization can be deleted after heap
+initialization; the pointer-only host fallback helper performs an arena
+ownership check instead of assuming "heap is active means managed allocation".
+Large-allocation mode is enabled by default, so
 single allocations above 4 GiB are supported; disabling it keeps the compact
 32-bit PTE layout. The global `new[]`/`delete[]` replacements
 remain available when ordinary C++ array semantics (and nvcc's cookie

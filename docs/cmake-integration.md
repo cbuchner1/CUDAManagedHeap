@@ -5,13 +5,14 @@ The installable interface targets are:
 ```text
 cu_managed::allocator   # managed heap headers
 cu_managed::heap        # global device new/delete header
+cu_managed_host::host_only  # CPU-only host-fallback package (no CUDA)
 ```
 
 Use it from a parent project:
 
 ```cmake
 add_subdirectory(external/CUDAManagedHeap)
-# or: find_package(cu_managed CONFIG REQUIRED)
+# or: find_package(cu_managed 0.6.6 EXACT CONFIG REQUIRED)
 ```
 
 When added as a subdirectory, CUDAManagedHeap does not build its tests or
@@ -36,7 +37,7 @@ cu_managed_configure(my_app
     USE_COALESCING ON
     REPLACE_DEVICE_NEW_DELETE ON
     LARGE_ALLOCATIONS ON
-    MAX_POOL_PERCENT 90)
+    MAX_POOL_PERCENT 50)
 ```
 
 The generated header defines `cu_managed::heap_config : DefaultHeapConfig`.
@@ -106,8 +107,9 @@ its generated configuration to downstream targets.
   directory wins. A mismatched configuration is then rejected by the
   configuration-specific link anchor.
 - A public library that exposes managed headers should link
-  `cu_managed::allocator` (or `cu_managed::heap`) publicly so the headers and
-  include paths propagate.
+  `cu_managed::allocator` publicly so the headers and include paths propagate.
+  `cu_managed::heap` is the application-level opt-in for global device
+  `new`/`delete` and should not be propagated as a library dependency.
 - The target property `CU_MANAGED_CONFIG_ID` records the canonical identity for
   CMake-side diagnostics.
 
@@ -197,18 +199,63 @@ Set `CMAKE_CUDA_ARCHITECTURES` to a supported architecture (for example `70`);
 the heap uses system-scope atomics, so very old architectures are not suitable.
 Both the C++ and CUDA standards should be at least C++20.
 
-## Installation
+## Host-only package
+
+For a target that must build without the CUDA toolkit, the standalone
+`cu_managed_host` package provides `cu_managed_host::host_only`:
+
+```cmake
+find_package(cu_managed_host 0.6.6 EXACT CONFIG REQUIRED)
+target_link_libraries(my_host_app PRIVATE cu_managed_host::host_only)
+```
+
+The target defines `CU_MANAGED_HOST_ONLY=1`, uses only C++20, and links no CUDA
+runtime or device-link step. It implements the host fallback for `Object`,
+`managed_raw_array`, `stl_allocator`, host allocation, and lifetime helpers.
+Strict managed allocation (`host::allocate`, `host::allocate_array`,
+smart-pointer construction) fails because no managed heap exists; host fallback
+continues to work. `host::available()` and `host::heapInitialized()` are always
+false.
+
+The package is also available as a standalone project:
+
+```sh
+cmake -S host -B build/host -DCMAKE_BUILD_TYPE=Release
+cmake --build build/host
+ctest --test-dir build/host --output-on-failure
+cmake --install build/host --prefix /path/to/prefix
+```
+
+`cu_managed_host` has no CUDAToolkit dependency. It installs headers, the
+`cu_managed_host::host_only` target, and a compact host-only test.
+
+## Installation and package compatibility
 
 ```sh
 cmake --install build/nvcc --prefix /path/to/prefix
 # then:
-find_package(cu_managed CONFIG REQUIRED)
+find_package(cu_managed 0.6.6 EXACT CONFIG REQUIRED)
 ```
 
-The install tree contains `include/cu_managed/` and
+The install tree contains `include/cu_managed/`, `lib/cmake/cu_managed/`,
+and the host-only package under `lib/cmake/cu_managed_host/`. The package
+version file uses `ExactVersion`: heap configuration and host ABI are
+compile-time properties, and the default layout has changed across releases.
+Consumers should request the exact release they were built against.
+
+For side-by-side installations, configure with
+`-DCUDAMANAGEDHEAP_VERSIONED_INSTALL=ON`. Headers and package directories are
+then installed under version-specific paths such as
+`include/cu_managed-0.6.6/` and `lib/cmake/cu_managed-0.6.6/` (and
+`lib/cmake/cu_managed_host-0.6.6/`). Set `CMAKE_PREFIX_PATH` to the chosen
+prefix. Two versions must not be linked into the same target/device link:
+their CMake target names are intentionally the same. Use separate build trees
+or one selected version per build.
+
+The install tree otherwise contains `include/cu_managed/` and
 `lib/cmake/cu_managed/`, including `cu_managedHelpers.cmake` and the
-configuration-header template. The implementation class remains
-The implementation class is `cu_managed::detail::ManagedHeap`; the public aliases are
+configuration-header template. The implementation class is
+`cu_managed::detail::ManagedHeap`; the public aliases are
 `cu_managed::Allocator` and `cu_managed::AllocatorFor`.
 
 ---

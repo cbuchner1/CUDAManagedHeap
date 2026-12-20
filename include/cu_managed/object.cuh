@@ -6,6 +6,7 @@
 
 #include <cu_managed/host.hpp>
 #include <cu_managed/heap_config.hpp>
+#include <cu_managed/detail/allocation.cuh>
 #ifdef __CUDACC__
 #include "global_heap.cuh"
 #else
@@ -37,6 +38,17 @@ namespace cu_managed
 
 namespace cu_managed
 {
+  namespace detail
+  {
+    inline constexpr std::size_t object_array_cookie(std::size_t alignment) noexcept
+    {
+      const std::size_t base = cu_managed::arrayCookieOverhead;
+      if(alignment <= 1)
+        return base;
+      return (base + alignment - 1) & ~(alignment - 1);
+    }
+  } // namespace detail
+
   /**
    * Base class for objects that should be allocated from the global managed
    * heap. Derived classes inherit the class-specific allocation functions, so
@@ -48,9 +60,10 @@ namespace cu_managed
    * required).
    *
    * Allocation alignment follows the configured heap alignment
-   * (cu_managed::heap_config::dataAlignment, 16 bytes by default). Derived
-   * types requiring stronger alignment than the configured heap alignment are
-   * not supported by these operators.
+   * (cu_managed::heap_config::dataAlignment, 16 bytes by default). Aligned
+   * host allocation is used for over-aligned types; while the managed heap is
+   * active, a type requiring more alignment than the heap can provide is
+   * rejected rather than returned under-aligned.
    *
    * These operators apply only to the allocation of the object itself. A
    * `new OtherType` inside a member function uses OtherType's allocator (or the
@@ -60,27 +73,34 @@ namespace cu_managed
    * The global heap must be initialized with cu_managed::initHeap() before
    * constructing either host or device objects. Device-side construction
    * requires RDC/device linking.
+   *
+   * `BasicObject<Fallback>` selects the allocation policy. `Object` is the
+   * compatibility default (host fallback in CUDA builds, host-only in the
+   * host-only package), `ManagedObject` requires the managed heap, and
+   * `HostOnlyObject` always uses host storage.
    */
-  class Object
+  template<allocation_fallback Fallback>
+  class BasicObject
   {
   public:
     __host__ __device__ static void* operator new(std::size_t size)
     {
       size = size == 0 ? 1u : size;   // unique non-null for new(0)
+      auto allocation = cu_managed::allocate_raw<Fallback>(
+          size, alignof(std::max_align_t));
 #if defined(__CUDA_ARCH__)
-      return cu_managed::allocate(size);
+      return allocation.pointer;
 #else
-      void* ptr = cu_managed::host::allocate_or_malloc(size);
-      if(ptr == nullptr)
+      if(!allocation)
         throw std::bad_alloc();
-      return ptr;
+      return allocation.pointer;
 #endif
     }
 
     __host__ __device__ static void* operator new[](std::size_t size)
     {
-      if(size > std::numeric_limits<std::size_t>::max()
-                  - cu_managed::arrayCookieOverhead)
+      const std::size_t cookie = cu_managed::arrayCookieOverhead;
+      if(size > std::numeric_limits<std::size_t>::max() - cookie)
       {
 #if defined(__CUDA_ARCH__)
         __trap();
@@ -89,18 +109,46 @@ namespace cu_managed
 #endif
       }
 
-      char* base;
+      auto allocation = cu_managed::allocate_raw<Fallback>(
+          size + cookie, alignof(std::max_align_t));
 #if defined(__CUDA_ARCH__)
-      base = static_cast<char*>(
-          cu_managed::allocate(size + cu_managed::arrayCookieOverhead));
+      char* base = static_cast<char*>(allocation.pointer);
 #else
-      base = static_cast<char*>(
-          cu_managed::host::allocate_or_malloc(size + cu_managed::arrayCookieOverhead));
-      if(base == nullptr)
+      if(!allocation)
         throw std::bad_alloc();
+      char* base = static_cast<char*>(allocation.pointer);
 #endif
-      return base + cu_managed::arrayCookieOverhead;
+      return base + cookie;
     }
+
+#if !defined(__CUDA_ARCH__)
+    __host__ static void* operator new(
+        std::size_t size, std::align_val_t alignment)
+    {
+      size = size == 0 ? 1u : size;
+      auto allocation = cu_managed::allocate_raw<
+          Fallback>(
+          size, static_cast<std::size_t>(alignment));
+      if(!allocation)
+        throw std::bad_alloc();
+      return allocation.pointer;
+    }
+
+    __host__ static void* operator new[](
+        std::size_t size, std::align_val_t alignment)
+    {
+      const std::size_t align = static_cast<std::size_t>(alignment);
+      const std::size_t cookie = cu_managed::detail::object_array_cookie(align);
+      if(size > std::numeric_limits<std::size_t>::max() - cookie)
+        throw std::bad_alloc();
+      auto allocation = cu_managed::allocate_raw<
+          Fallback>(
+          size + cookie, align);
+      if(!allocation)
+        throw std::bad_alloc();
+      return static_cast<char*>(allocation.pointer) + cookie;
+    }
+#endif
 
     __host__ __device__ static void operator delete(void* ptr) noexcept
     {
@@ -127,18 +175,64 @@ namespace cu_managed
 
     __host__ __device__ static void operator delete(void* ptr, std::size_t) noexcept
     {
-      Object::operator delete(ptr);
+      BasicObject<Fallback>::operator delete(ptr);
     }
 
     __host__ __device__ static void operator delete[](void* ptr, std::size_t) noexcept
     {
-      Object::operator delete[](ptr);
+      BasicObject<Fallback>::operator delete[](ptr);
     }
 
+#if !defined(__CUDA_ARCH__)
+    __host__ static void operator delete(void* ptr, std::align_val_t) noexcept
+    {
+      BasicObject<Fallback>::operator delete(ptr);
+    }
+
+    __host__ static void operator delete(
+        void* ptr, std::size_t, std::align_val_t) noexcept
+    {
+      BasicObject<Fallback>::operator delete(ptr);
+    }
+
+    __host__ static void operator delete[](void* ptr, std::align_val_t alignment) noexcept
+    {
+      if(ptr == nullptr)
+        return;
+      const std::size_t cookie =
+          cu_managed::detail::object_array_cookie(static_cast<std::size_t>(alignment));
+      cu_managed::host::deallocate_or_free(static_cast<char*>(ptr) - cookie);
+    }
+
+    __host__ static void operator delete[](
+        void* ptr, std::size_t, std::align_val_t alignment) noexcept
+    {
+      BasicObject<Fallback>::operator delete[](ptr, alignment);
+    }
+#endif
+
   protected:
-    __host__ __device__ Object() {}
-    __host__ __device__ ~Object() {}
+    __host__ __device__ BasicObject() {}
+    __host__ __device__ ~BasicObject() {}
   };
+
+#if defined(CU_MANAGED_HOST_ONLY)
+  class Object : public BasicObject<allocation_fallback::host_only>
+  {
+  protected:
+    __host__ __device__ Object() = default;
+    __host__ __device__ ~Object() = default;
+  };
+#else
+  class Object : public BasicObject<allocation_fallback::host_malloc>
+  {
+  protected:
+    __host__ __device__ Object() = default;
+    __host__ __device__ ~Object() = default;
+  };
+#endif
+  using ManagedObject = BasicObject<allocation_fallback::none>;
+  using HostOnlyObject = BasicObject<allocation_fallback::host_only>;
 
   /** Deleter that destroys an object and returns storage to an explicit heap. */
   template<class T, class Heap>

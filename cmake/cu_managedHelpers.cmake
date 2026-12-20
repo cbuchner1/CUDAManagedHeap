@@ -52,7 +52,7 @@ function(cu_managed_configure target)
         set(CMH_CONFIGURE_DATA_ALIGNMENT 0x10)
     endif()
     if(NOT DEFINED CMH_CONFIGURE_MAX_POOL_PERCENT)
-        set(CMH_CONFIGURE_MAX_POOL_PERCENT 90)
+        set(CMH_CONFIGURE_MAX_POOL_PERCENT 50)
     endif()
     if(NOT DEFINED CMH_CONFIGURE_USE_COALESCING)
         set(CMH_CONFIGURE_USE_COALESCING ON)
@@ -271,6 +271,8 @@ function(cu_managed_enable_managed_objects target)
                 "cu_managed_enable_managed_objects: Clang RDC requires "
                 "llvm-offload-binary on PATH (it is part of the llvm-22 package).")
         endif()
+        target_compile_options(${target} PRIVATE
+            $<$<COMPILE_LANGUAGE:CUDA>:-Wno-inline-new-delete>)
     elseif(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
         target_compile_options(${target} PRIVATE
             $<$<COMPILE_LANGUAGE:CUDA>:-diag-suppress=2620>)

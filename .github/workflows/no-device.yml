@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: MIT
+#
+# Copyright (C) 2026 Christian Buchner
+
+name: No-device CUDA tests
+
+# This job needs a self-hosted machine with the CUDA toolchain (and, for normal
+# GPU CI, a GPU). CUDA_VISIBLE_DEVICES is cleared only for the test process so
+# the host-fallback paths run without a device. It is manual because the
+# GitHub-hosted runners do not provide clang 20+/CUDA 12.9.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  no-device:
+    runs-on: [self-hosted, gpu]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Configure CUDA build
+        run: cmake --preset nvcc -DCUDAMANAGEDHEAP_BUILD_EXAMPLES=OFF
+
+      - name: Build host-fallback test targets
+        run: >
+          cmake --build --preset nvcc -j 2 --
+          test_host_api test_stl_allocator_cpu test_raw_array_alignment
+          test_memory_helpers
+
+      - name: Run host-fallback tests without a visible device
+        env:
+          CUDA_VISIBLE_DEVICES: ""
+        run: >
+          ctest --test-dir build/nvcc --output-on-failure
+          -R "test_host_api|test_stl_allocator_cpu|test_raw_array_alignment|test_memory_helpers"

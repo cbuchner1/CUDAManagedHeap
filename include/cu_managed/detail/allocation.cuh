@@ -7,6 +7,7 @@
 // Explicit raw-allocation policy for host/device code. Host fallback is
 // selected by the template argument; it never silently changes on device.
 
+#include <cu_managed/allocation_policy.hpp>
 #include <cu_managed/host.hpp>
 
 #if defined(__CUDACC__)
@@ -29,15 +30,6 @@
 
 namespace cu_managed
 {
-  /** Policy for the host side of a raw allocation. */
-  enum class allocation_fallback
-  {
-    /** Require the managed heap; the host throws if no heap is active. */
-    none,
-    /** Use the managed heap when active, otherwise host malloc. */
-    host_malloc
-  };
-
   /**
    * Allocate raw storage.
    *
@@ -52,10 +44,19 @@ namespace cu_managed
     if(bytes == 0)
       bytes = 1;
 #if defined(__CUDA_ARCH__)
-    (void)Fallback;
-    return cu_managed::allocate(bytes);
+    if constexpr(Fallback == allocation_fallback::host_only)
+      __trap();
+    else
+      return cu_managed::allocate(bytes);
 #else
-    if constexpr(Fallback == allocation_fallback::host_malloc)
+    if constexpr(Fallback == allocation_fallback::host_only)
+    {
+      void* pointer = std::malloc(bytes);
+      if(pointer == nullptr)
+        throw std::bad_alloc();
+      return pointer;
+    }
+    else if constexpr(Fallback == allocation_fallback::host_malloc)
     {
       void* pointer = cu_managed::host::allocate_or_malloc(bytes);
       if(pointer == nullptr)
@@ -84,10 +85,14 @@ namespace cu_managed
     if(pointer == nullptr)
       return;
 #if defined(__CUDA_ARCH__)
-    (void)Fallback;
-    cu_managed::deallocate(pointer);
+    if constexpr(Fallback == allocation_fallback::host_only)
+      __trap();
+    else
+      cu_managed::deallocate(pointer);
 #else
-    if constexpr(Fallback == allocation_fallback::host_malloc)
+    if constexpr(Fallback == allocation_fallback::host_only)
+      std::free(pointer);
+    else if constexpr(Fallback == allocation_fallback::host_malloc)
       cu_managed::host::deallocate_or_free(pointer);
     else
       cu_managed::host::deallocate(pointer);
@@ -140,43 +145,66 @@ namespace cu_managed
     const bool valid_alignment =
         alignment != 0 && (alignment & (alignment - 1)) == 0;
 #if defined(__CUDA_ARCH__)
-    (void)Fallback;
+    if constexpr(Fallback == allocation_fallback::host_only)
+      __trap();
     if(!valid_alignment || alignment > heap_config::dataAlignment)
       __trap();
     return {cu_managed::allocate(bytes), allocation_source::managed_heap};
 #else
-    if(!valid_alignment || alignment > heap_config::dataAlignment)
+    if(!valid_alignment)
       throw std::bad_alloc();
 
-    if constexpr(Fallback == allocation_fallback::host_malloc)
+    auto host_fallback = [&]() -> raw_allocation {
+      void* pointer = nullptr;
+      if(alignment <= alignof(std::max_align_t))
+      {
+        pointer = std::malloc(bytes);
+      }
+      else
+      {
+        // aligned_alloc requires a size that is a multiple of alignment.
+        const std::size_t remainder = bytes % alignment;
+        const std::size_t rounded =
+            remainder == 0 ? bytes : bytes + (alignment - remainder);
+        if(rounded < bytes)
+          return {};
+        pointer = std::aligned_alloc(alignment, rounded);
+      }
+      if(pointer == nullptr)
+        return {};
+      return {pointer, allocation_source::host_malloc};
+    };
+
+    if constexpr(Fallback == allocation_fallback::host_only)
+    {
+      raw_allocation allocation = host_fallback();
+      if(!allocation)
+        throw std::bad_alloc();
+      return allocation;
+    }
+    else if constexpr(Fallback == allocation_fallback::host_malloc)
     {
       if(!cu_managed::host::heapInitialized())
       {
-        void* pointer = nullptr;
-        if(alignment <= alignof(std::max_align_t))
-        {
-          pointer = std::malloc(bytes);
-        }
-        else
-        {
-          // aligned_alloc requires a size that is a multiple of alignment.
-          const std::size_t remainder = bytes % alignment;
-          const std::size_t rounded =
-              remainder == 0 ? bytes : bytes + (alignment - remainder);
-          if(rounded < bytes)
-            throw std::bad_alloc();
-          pointer = std::aligned_alloc(alignment, rounded);
-        }
-        if(pointer == nullptr)
+        raw_allocation allocation = host_fallback();
+        if(!allocation)
           throw std::bad_alloc();
-        return {pointer, allocation_source::host_malloc};
+        return allocation;
       }
+      if(alignment > heap_config::dataAlignment)
+        throw std::bad_alloc();
+      return {cu_managed::host::allocate(bytes),
+              allocation_source::managed_heap};
     }
-    return {cu_managed::host::allocate(bytes),
-            allocation_source::managed_heap};
+    else
+    {
+      if(alignment > heap_config::dataAlignment)
+        throw std::bad_alloc();
+      return {cu_managed::host::allocate(bytes),
+              allocation_source::managed_heap};
+    }
 #endif
   }
-
   /** Release a raw allocation using its recorded source. */
   __host__ __device__ inline void deallocate_raw(raw_allocation allocation) noexcept
   {
