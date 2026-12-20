@@ -14,7 +14,7 @@
 // unsigned integral type, ignores memory_order, and is not for device-local
 // storage. Host operations always use std::atomic_ref.
 //
-// Device-scope reference counters in managed_ptr.cuh and the allocator's
+// Device-scope reference counters in detail/managed_ptr.cuh and the allocator's
 // shared-memory warp counter intentionally remain outside this system-scope
 // facade.
 

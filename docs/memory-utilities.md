@@ -6,10 +6,11 @@ allocation policies, runtime-sized arrays, and alignment diagnostics.
 ## Object lifetime
 
 ```cpp
-int* value = static_cast<int*>(cu_managed::allocate_bytes(sizeof(int)));
+auto allocation = cu_managed::allocate_raw(sizeof(int));
+int* value = static_cast<int*>(allocation.get());
 cu_managed::construct_at(value, 42);       // value-initialized construction
 cu_managed::destroy_at(value);
-cu_managed::deallocate_bytes(value);
+cu_managed::deallocate_raw(allocation);
 ```
 
 - `construct_at(p, args...)` performs placement construction. With no
@@ -29,9 +30,7 @@ All are `__host__ __device__`.
 | Need | API |
 |---|---|
 | Host-only, require the managed heap | `host::allocate` |
-| Host-only, managed heap with malloc fallback | `host::allocate_or_malloc` (pointer-only; prefer provenance APIs) |
-| Host/device, explicit fallback policy | `allocate_bytes<allocation_fallback>` (pointer-only; prefer provenance APIs) |
-| Host/device, track the source for release | `allocate_raw` / `raw_allocation` |
+| Host/device, explicit fallback policy | `allocate_raw<allocation_fallback>` / `raw_allocation` |
 | RAII owner for raw bytes | `managed_raw_allocation` / `make_managed_raw_allocation` |
 | Raw bytes, non-throwing host layer | `try_allocate` / `try_deallocate` |
 | Raw element storage with a runtime count | `allocate_raw_array` / `deallocate_raw_array` |
@@ -41,17 +40,15 @@ All are `__host__ __device__`.
 | Host-owned scalar lifetime | `make_host_unique<T>` |
 | Containers | `stl_allocator<T>` or the array/raw primitives above |
 
-`allocate_bytes` and `allocate_raw` are the host/device bridge; the host-only
-functions are for code that never compiles CUDA. Device allocation has no
-malloc fallback.
+`allocate_raw` is the host/device bridge; host-only APIs are for code that
+never compiles CUDA. Device allocation has no malloc fallback.
 
 ## Raw allocation policies
 
 ```cpp
-auto pointer = cu_managed::allocate_bytes<
-    cu_managed::allocation_fallback::host_malloc>(bytes);
-cu_managed::deallocate_bytes<
-    cu_managed::allocation_fallback::host_malloc>(pointer);
+auto allocation = cu_managed::allocate_raw<
+    cu_managed::allocation_fallback::host_malloc>(bytes, alignof(int));
+cu_managed::deallocate_raw(allocation);
 ```
 
 | Policy | Host | Device |
@@ -60,17 +57,15 @@ cu_managed::deallocate_bytes<
 | `allocation_fallback::none` | Managed heap only; throws if unavailable | Managed heap; failure traps |
 | `allocation_fallback::host_only` | Always host allocation; works in the CPU-only package | Traps; host-only policy |
 
-`allocate_bytes` throws `std::bad_alloc` on host failure for all policies;
+`allocate_raw` throws `std::bad_alloc` on host failure for all policies;
 device failure traps. Zero bytes are rounded to one byte.
 
-`allocate_bytes`/`deallocate_bytes` are pointer-only compatibility helpers.
-They infer the source from heap state for `host_malloc`, so they should only be
-used while the heap lifetime and device binding are stable. New code should
-use `allocate_raw`/`deallocate_raw` or `managed_raw_allocation`, which carry
-provenance. `deallocate_or_free()` now recognizes managed pointers by checking
-whether they lie in the active arena, which makes host-fallback allocations
-safe when a heap is initialized later; it still cannot make a pointer valid
-after the heap that owns it has been destroyed.
+The pointer-only `allocate_bytes`/`deallocate_bytes` and
+`host::allocate_or_malloc`/`deallocate_or_free` compatibility APIs were removed
+in 0.7.0. Use `allocate_raw`/`deallocate_raw` or `managed_raw_allocation`,
+which carry provenance. Object host-fallback release uses an internal
+arena-ownership check, but pointers still require the owning heap to outlive
+managed allocations.
 
 `is_supported_allocation_v<T, Fallback>` reports the compile-time alignment
 contract for the selected policy. `none` and `host_malloc` are limited by

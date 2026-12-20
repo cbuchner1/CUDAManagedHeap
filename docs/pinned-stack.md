@@ -1,6 +1,7 @@
 # Pinned-Stack Threads and `cu_managed_main`
 
-`<cu_managed/pinned_thread.cuh>` provides an experimental way to run a pthread
+`<cu_managed/pinned_thread.cuh>` (application runtime target) provides an
+experimental way to run a pthread
 with its stack in page-locked, CUDA-mapped host memory. This allows ordinary
 automatic function-local objects on that stack to be accessed by a GPU kernel
 through zero-copy mapped memory.
@@ -61,8 +62,8 @@ inside that worker's stack, and only for the lifetime of the worker.
 
 ## `cu_managed_main`
 
-Include `<cu_managed/main.cuh>` in exactly one translation unit and define the
-macro before the include:
+Include `<cu_managed/main.cuh>` (application runtime target) in exactly one
+translation unit and define the macro before the include:
 
 ```cpp
 #define CU_MANAGED_MAIN

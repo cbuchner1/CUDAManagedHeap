@@ -4,7 +4,7 @@
 
 cmake_minimum_required(VERSION 3.20)
 
-project(cu_managed_host VERSION 0.6.6 LANGUAGES CXX)
+project(cu_managed_host VERSION 0.7.0 LANGUAGES CXX)
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
@@ -13,12 +13,11 @@ option(CUDAMANAGEDHEAP_VERSIONED_INSTALL
     "Install headers and CMake packages under versioned directories" OFF)
 if(CUDAMANAGEDHEAP_VERSIONED_INSTALL)
     set(CMH_INSTALL_VERSION_SUFFIX "-${PROJECT_VERSION}")
-    set(CMH_INSTALL_INCLUDEDIR
-        "${CMAKE_INSTALL_INCLUDEDIR}/cu_managed${CMH_INSTALL_VERSION_SUFFIX}")
 else()
     set(CMH_INSTALL_VERSION_SUFFIX "")
-    set(CMH_INSTALL_INCLUDEDIR "${CMAKE_INSTALL_INCLUDEDIR}")
 endif()
+set(CMH_HOST_INCLUDEDIR
+    "${CMAKE_INSTALL_INCLUDEDIR}/cu_managed_host${CMH_INSTALL_VERSION_SUFFIX}")
 set(CMH_HOST_PACKAGE_INSTALL_DIR
     "${CMAKE_INSTALL_LIBDIR}/cmake/cu_managed_host${CMH_INSTALL_VERSION_SUFFIX}")
 
@@ -34,11 +33,43 @@ target_compile_definitions(cu_managed_host_only INTERFACE
     CU_MANAGED_HOST_ONLY=1)
 target_include_directories(cu_managed_host_only INTERFACE
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../include>
-    $<INSTALL_INTERFACE:${CMH_INSTALL_INCLUDEDIR}>)
+    $<INSTALL_INTERFACE:${CMH_HOST_INCLUDEDIR}>)
 
 install(TARGETS cu_managed_host_only
     EXPORT cu_managedHostTargets)
-install(DIRECTORY ../include/ DESTINATION ${CMH_INSTALL_INCLUDEDIR})
+# Curated host-only header set. CUDA-facing and application-runtime headers are
+# intentionally not installed by this package; use the CUDA package for those.
+set(CMH_HOST_HEADERS
+    alignment.hpp
+    allocation_policy.hpp
+    atomic.cuh
+    config.hpp
+    heap_config.hpp
+    host.hpp
+    memory
+    object.cuh
+    stl_allocator.hpp
+    sync.cuh)
+set(CMH_HOST_DETAIL_HEADERS
+    detail/allocation.cuh
+    detail/array_header.hpp
+    detail/array_ptr.cuh
+    detail/host_fallback.hpp
+    detail/lifetime.cuh
+    detail/managed_ptr.cuh
+    detail/raw_array.cuh)
+set(CMH_HOST_HEADER_PATHS)
+foreach(_cmh_header IN LISTS CMH_HOST_HEADERS)
+    list(APPEND CMH_HOST_HEADER_PATHS "../include/cu_managed/${_cmh_header}")
+endforeach()
+set(CMH_HOST_DETAIL_HEADER_PATHS)
+foreach(_cmh_header IN LISTS CMH_HOST_DETAIL_HEADERS)
+    list(APPEND CMH_HOST_DETAIL_HEADER_PATHS "../include/cu_managed/${_cmh_header}")
+endforeach()
+install(FILES ${CMH_HOST_HEADER_PATHS}
+    DESTINATION ${CMH_HOST_INCLUDEDIR}/cu_managed)
+install(FILES ${CMH_HOST_DETAIL_HEADER_PATHS}
+    DESTINATION ${CMH_HOST_INCLUDEDIR}/cu_managed/detail)
 install(FILES ../LICENSE
     DESTINATION ${CMAKE_INSTALL_DATADIR}/cu_managed_host)
 

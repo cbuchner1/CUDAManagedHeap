@@ -152,7 +152,7 @@ endfunction()
 function(cu_managed_enable_global_heap target)
     cu_managed_check_target(cu_managed_enable_global_heap ${target})
 
-    target_link_libraries(${target} PRIVATE cu_managed::heap)
+    target_link_libraries(${target} PRIVATE cu_managed::runtime)
     set_target_properties(${target} PROPERTIES
         CUDA_SEPARABLE_COMPILATION ON
     )
@@ -220,7 +220,7 @@ function(cu_managed_enable_host_api target)
     endforeach()
 
     target_link_libraries(${target} PRIVATE
-        cu_managed::heap
+        cu_managed::runtime
         CUDA::cudart)
 
     if(_cmh_target_has_cuda)
@@ -240,7 +240,7 @@ function(cu_managed_enable_host_api target)
         target_include_directories(${_cmh_host_object} BEFORE PRIVATE
             "${_cmh_config_dir}")
         target_link_libraries(${_cmh_host_object} PUBLIC
-            cu_managed::heap
+            cu_managed::runtime
             CUDA::cudart)
         set_target_properties(${_cmh_host_object} PROPERTIES
             CUDA_SEPARABLE_COMPILATION ON)
@@ -259,7 +259,7 @@ endfunction()
 function(cu_managed_enable_managed_objects target)
     cu_managed_check_target(cu_managed_enable_managed_objects ${target})
 
-    target_link_libraries(${target} PRIVATE cu_managed::allocator)
+    target_link_libraries(${target} PRIVATE cu_managed::library)
     set_target_properties(${target} PROPERTIES
         CUDA_SEPARABLE_COMPILATION ON
     )

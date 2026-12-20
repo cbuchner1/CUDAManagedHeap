@@ -9,7 +9,7 @@ find_package(cu_managed CONFIG REQUIRED)
 
 function(add_config_library name page)
   add_library(${name} STATIC ${name}.cpp)
-  target_link_libraries(${name} PRIVATE cu_managed::allocator)
+  target_link_libraries(${name} PRIVATE cu_managed::library)
   cu_managed_configure(${name}
       PAGESIZE ${page}
       ACCESS_BLOCKS 8
@@ -22,7 +22,7 @@ endfunction()
 add_config_library(a 16384)
 # Same semantics as a, but with a hexadecimal spelling for one field.
 add_library(c STATIC c.cpp)
-target_link_libraries(c PRIVATE cu_managed::allocator)
+target_link_libraries(c PRIVATE cu_managed::library)
 cu_managed_configure(c
     PAGESIZE 16384
     ACCESS_BLOCKS 8
@@ -34,7 +34,7 @@ add_config_library(b 4096)
 
 add_library(public_lib STATIC public_lib.cpp)
 target_include_directories(public_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(public_lib PUBLIC cu_managed::allocator)
+target_link_libraries(public_lib PUBLIC cu_managed::library)
 cu_managed_configure(public_lib
     PAGESIZE 16384
     ACCESS_BLOCKS 8
@@ -64,7 +64,7 @@ cu_managed_configure(public_mismatch
 target_link_libraries(public_mismatch PRIVATE public_lib)
 
 add_library(shared_a SHARED shared_a.cpp)
-target_link_libraries(shared_a PUBLIC cu_managed::allocator)
+target_link_libraries(shared_a PUBLIC cu_managed::library)
 cu_managed_configure(shared_a
     PAGESIZE 16384
     ACCESS_BLOCKS 8

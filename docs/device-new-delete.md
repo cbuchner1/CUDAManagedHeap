@@ -1,10 +1,10 @@
 # Global Device `new`/`delete`
 
-[include/cu_managed/heap.cuh](../include/cu_managed/heap.cuh)
+[application_include/cu_managed/heap.cuh](../application_include/cu_managed/heap.cuh)
 redirects device `new`/`delete` to one global managed heap in every
 translation unit that includes it. The example sources include
-`<cu_managed/heap.cuh>` directly. It requires relocatable device code and
-device linking;
+`<cu_managed/heap.cuh>` directly from the `cu_managed::runtime` target. It
+requires relocatable device code and device linking;
 `cu_managed_enable_global_heap()` enables `CUDA_SEPARABLE_COMPILATION` on the
 target:
 
@@ -34,7 +34,7 @@ the `llvm-22` package. The Clang target also launches its kernels through host
 current Clang 22/23 CUDA toolchains, a cross-translation-unit `<<<>>>` launch
 fails in `nvlink` even though the shared `new`/`delete` mechanism itself works.
 
-[include/cu_managed/launch.cuh](../include/cu_managed/launch.cuh) removes the
+[application_include/cu_managed/launch.cuh](../application_include/cu_managed/launch.cuh) removes the
 boilerplate from those wrappers: a launcher next to the kernel definition is
 just `cu_managed::launchKernel(kernel, grid, block, args...)`, or
 `cu_managed::launchKernelOn(kernel, stream, grid, block, args...)` for a

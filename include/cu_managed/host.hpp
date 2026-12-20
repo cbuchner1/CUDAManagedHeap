@@ -65,12 +65,6 @@ namespace cu_managed
     /** Non-throwing deallocation matching try_allocate(). */
     void try_deallocate(void* ptr) noexcept;
 
-    /** Allocate from the managed heap when active, otherwise from malloc. */
-    void* allocate_or_malloc(std::size_t bytes);
-
-    /** Free an allocation made by allocate_or_malloc(). */
-    void deallocate_or_free(void* ptr) noexcept;
-
     /** Allocate and construct a runtime-sized array in managed storage. */
     template<class T>
     T* allocate_array(std::size_t count)
@@ -190,16 +184,6 @@ namespace cu_managed
 
   inline void* try_allocate(std::size_t) noexcept { return nullptr; }
   inline void try_deallocate(void*) noexcept {}
-
-  inline void* allocate_or_malloc(std::size_t bytes)
-  {
-    return std::malloc(bytes == 0 ? 1 : bytes);
-  }
-
-  inline void deallocate_or_free(void* ptr) noexcept
-  {
-    std::free(ptr);
-  }
 
 #endif // CU_MANAGED_HOST_ONLY
   } // namespace host

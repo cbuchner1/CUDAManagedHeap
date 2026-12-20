@@ -6,7 +6,7 @@ global managed heap through inherited class-specific allocation functions:
 ```cpp
 #include <cu_managed/object.cuh>
 
-class Matrix : public cu_managed::Object
+class Matrix : public cu_managed::HostFallbackObject
 {
 public:
     __host__ __device__ Matrix(int rows, int cols);
@@ -39,10 +39,13 @@ uses aligned host allocation for over-aligned types; an active heap rejects an
 over-aligned request rather than returning under-aligned storage.
 
 The allocation policy is selectable with
-`cu_managed::BasicObject<allocation_fallback>`: `Object` is the compatibility
-default (managed-or-host fallback), `ManagedObject` requires the managed heap,
-and `HostOnlyObject` always uses host storage. The CPU-only `cu_managed_host`
-package defines `Object` as a host-only object.
+`cu_managed::BasicObject<allocation_fallback>`: `HostFallbackObject` is the
+explicit managed-or-host policy, `ManagedObject` requires the managed heap,
+and `HostOnlyObject` always uses host storage. `Object` remains the
+compatibility spelling; library code should name `HostFallbackObject`,
+`ManagedObject`, or `HostOnlyObject` explicitly. The CPU-only `cu_managed_host`
+package also provides `HostFallbackObject` and defines `Object` as a host-only
+object.
 
 For host-side temporary objects, `make_host_unique<T>()` constructs the
 object in the global managed heap and returns an owning `std::unique_ptr`:
@@ -82,8 +85,8 @@ member allocations.
   not usable from device code.
 - Alignments above `cu_managed::heap_config::dataAlignment` are supported only
   while the managed heap is inactive (host fallback); an active heap rejects
-  them. Use `ManagedObject`/`HostOnlyObject` to make the fallback policy
-  explicit.
+  them. Use `HostFallbackObject`, `ManagedObject`, or `HostOnlyObject` to make
+  the fallback policy explicit.
 - Call `cu_managed::initHeap()` before constructing objects on either host or
   device.
 - Clang's cross-translation-unit `<<<>>>` launch limitation remains separate

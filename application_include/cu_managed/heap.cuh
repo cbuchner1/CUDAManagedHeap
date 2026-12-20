@@ -4,7 +4,7 @@
 
 #pragma once
 
-#include "global_heap.cuh"
+#include <cu_managed/global_heap.cuh>
 
 // The generated heap configuration records whether device new/delete are
 // replaced. Use REPLACE_DEVICE_NEW_DELETE OFF in cu_managed_configure() to

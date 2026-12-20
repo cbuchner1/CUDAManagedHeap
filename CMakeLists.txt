@@ -33,7 +33,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CUDA_STANDARD 20)
 set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 
-project(cudamanagedheap VERSION 0.6.6 LANGUAGES CUDA CXX)
+project(cudamanagedheap VERSION 0.7.0 LANGUAGES CUDA CXX)
 
 find_package(CUDAToolkit REQUIRED)
 
@@ -77,44 +77,53 @@ else()
     set(CMH_INSTALL_VERSION_SUFFIX "")
     set(CMH_INSTALL_INCLUDEDIR "${CMAKE_INSTALL_INCLUDEDIR}")
 endif()
+set(CMH_APPLICATION_INCLUDEDIR
+    "${CMAKE_INSTALL_INCLUDEDIR}/cu_managed_application${CMH_INSTALL_VERSION_SUFFIX}")
 set(CMH_PACKAGE_INSTALL_DIR
     "${CMAKE_INSTALL_LIBDIR}/cmake/cu_managed${CMH_INSTALL_VERSION_SUFFIX}")
 
 # Header-only library target. The stable include prefix is <cu_managed/...>.
-add_library(cu_managed_allocator INTERFACE)
-set_target_properties(cu_managed_allocator PROPERTIES
-    EXPORT_NAME allocator
+# This is the library-facing surface: it does not expose the application
+# runtime headers (global new/delete, launch helpers, main, pinned-thread).
+add_library(cu_managed_library INTERFACE)
+set_target_properties(cu_managed_library PROPERTIES
+    EXPORT_NAME library
 )
-add_library(cu_managed::allocator ALIAS cu_managed_allocator)
-target_include_directories(cu_managed_allocator INTERFACE
+add_library(cu_managed::library ALIAS cu_managed_library)
+target_include_directories(cu_managed_library INTERFACE
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:${CMH_INSTALL_INCLUDEDIR}>
 )
-target_compile_features(cu_managed_allocator INTERFACE
+target_compile_features(cu_managed_library INTERFACE
     cxx_std_20
     cuda_std_20
 )
-target_compile_options(cu_managed_allocator INTERFACE
+target_compile_options(cu_managed_library INTERFACE
     $<$<AND:$<COMPILE_LANGUAGE:CUDA>,$<CUDA_COMPILER_ID:Clang>>:-Wno-unknown-cuda-version>
     $<$<AND:$<COMPILE_LANGUAGE:CUDA>,$<CUDA_COMPILER_ID:NVIDIA>>:--expt-relaxed-constexpr>
 )
 
-# Device new/delete header target. Enabling RDC/device linking is a per-target
-# operation; use cu_managed_enable_global_heap() below.
-add_library(cu_managed_new_delete INTERFACE)
-set_target_properties(cu_managed_new_delete PROPERTIES
-    EXPORT_NAME heap
+# Application-runtime target. It adds the global device new/delete header,
+# CUDA launch helpers, main(), and the pinned-thread helper on top of the
+# library target. Applications opt into the global new/delete replacement
+# explicitly by including <cu_managed/heap.cuh>.
+add_library(cu_managed_runtime INTERFACE)
+set_target_properties(cu_managed_runtime PROPERTIES
+    EXPORT_NAME runtime
 )
-add_library(cu_managed::heap ALIAS cu_managed_new_delete)
-target_link_libraries(cu_managed_new_delete INTERFACE
-    cu_managed::allocator
+add_library(cu_managed::runtime ALIAS cu_managed_runtime)
+target_link_libraries(cu_managed_runtime INTERFACE cu_managed::library)
+target_include_directories(cu_managed_runtime INTERFACE
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/application_include>
+    $<INSTALL_INTERFACE:${CMH_APPLICATION_INCLUDEDIR}>
 )
 
 include(cmake/cu_managedHelpers.cmake)
 
-install(TARGETS cu_managed_allocator cu_managed_new_delete
+install(TARGETS cu_managed_library cu_managed_runtime
     EXPORT cu_managedTargets)
 install(DIRECTORY include/ DESTINATION ${CMH_INSTALL_INCLUDEDIR})
+install(DIRECTORY application_include/ DESTINATION ${CMH_APPLICATION_INCLUDEDIR})
 install(FILES cmake/cu_managedHelpers.cmake
     cmake/cu_managed_heap_config.hpp.in
     DESTINATION ${CMH_PACKAGE_INSTALL_DIR})
@@ -180,7 +189,7 @@ if(CUDAMANAGEDHEAP_BUILD_TESTS AND
 
 # Build the test suite once per heap configuration. Each target gets its own
 # generated <cu_managed/heap_config.hpp>; the test source reads the single
-# cu_managed::heap_config type instead of a pile of macros.
+# cu_managed::runtime_config type instead of a pile of macros.
 function(add_managedheap_test target pagesize minchunk accessblocks regionsize wastefactor coalescing resetfreedpages)
     add_executable(${target} tests/test_managedheap.cu)
     cu_managed_configure(${target}
@@ -192,7 +201,7 @@ function(add_managedheap_test target pagesize minchunk accessblocks regionsize w
         USE_COALESCING ${coalescing}
         RESET_FREED_PAGES ${resetfreedpages})
     target_link_libraries(${target} PRIVATE gtest Threads::Threads
-        cu_managed::allocator)
+        cu_managed::library)
     target_include_directories(${target} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
     gtest_discover_tests(${target} TEST_PREFIX "${target}." PROPERTIES RESOURCE_LOCK gpu RUN_SERIAL TRUE
         DISCOVERY_MODE PRE_TEST)
@@ -326,6 +335,7 @@ set_tests_properties(cudamanagedheap_managed_array PROPERTIES
 # Demonstrates the cu_managed_main convenience header (pinned-stack worker).
 add_executable(cudamanagedheap_managed_main examples/managed_main/main.cu)
 cu_managed_enable_managed_objects(cudamanagedheap_managed_main)
+target_link_libraries(cudamanagedheap_managed_main PRIVATE cu_managed::runtime)
 endif()
 
 if(CUDAMANAGEDHEAP_BUILD_TESTS AND
@@ -385,7 +395,7 @@ cu_managed_configure(test_managedheap_large
     WASTEFACTOR 2
     LARGE_ALLOCATIONS ON)
 target_link_libraries(test_managedheap_large PRIVATE
-    gtest_main Threads::Threads cu_managed::allocator)
+    gtest_main Threads::Threads cu_managed::library)
 cu_managed_enable_global_heap(test_managedheap_large)
 gtest_discover_tests(test_managedheap_large
     TEST_PREFIX "test_managedheap_large."
@@ -496,7 +506,7 @@ cu_managed_configure(test_managedheap_alignment
     MIN_CHUNK_SIZE 0x20
     DATA_ALIGNMENT 0x20)
 target_link_libraries(test_managedheap_alignment PRIVATE
-    gtest_main Threads::Threads cu_managed::allocator)
+    gtest_main Threads::Threads cu_managed::library)
 gtest_discover_tests(test_managedheap_alignment
     TEST_PREFIX "test_managedheap_alignment."
     PROPERTIES RESOURCE_LOCK gpu RUN_SERIAL TRUE
@@ -506,7 +516,7 @@ gtest_discover_tests(test_managedheap_alignment
 # pointer; the heap array operators must reserve room for it.
 add_executable(test_cudamanagedheap_newdelete_arrays tests/test_newdelete_arrays.cu)
 target_link_libraries(test_cudamanagedheap_newdelete_arrays PRIVATE
-    gtest_main Threads::Threads cu_managed::allocator)
+    gtest_main Threads::Threads cu_managed::library)
 cu_managed_enable_global_heap(test_cudamanagedheap_newdelete_arrays)
 gtest_discover_tests(test_cudamanagedheap_newdelete_arrays
     TEST_PREFIX "test_cudamanagedheap_newdelete_arrays."
@@ -519,7 +529,7 @@ if(CUDAMANAGEDHEAP_BUILD_STRESS_TESTS)
   target_compile_definitions(test_managedheap_stress PRIVATE
       CMH_TEST_ITERATIONS=1000)
   target_link_libraries(test_managedheap_stress PRIVATE
-      gtest Threads::Threads cu_managed::allocator)
+      gtest Threads::Threads cu_managed::library)
   target_include_directories(test_managedheap_stress PUBLIC
       ${CMAKE_CURRENT_SOURCE_DIR})
   gtest_discover_tests(test_managedheap_stress

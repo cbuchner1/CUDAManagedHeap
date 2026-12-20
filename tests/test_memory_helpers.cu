@@ -168,13 +168,14 @@ namespace
 
   __global__ void device_raw_allocation(int* out)
   {
-    int* value = static_cast<int*>(
-        cu_managed::allocate_bytes<cu_managed::allocation_fallback::none>(
-            sizeof(int)));
+    auto allocation =
+        cu_managed::allocate_raw<cu_managed::allocation_fallback::none>(
+            sizeof(int));
+    int* value = static_cast<int*>(allocation.get());
     cu_managed::construct_at(value, 91);
     out[0] = *value;
     cu_managed::destroy_at(value);
-    cu_managed::deallocate_bytes<cu_managed::allocation_fallback::none>(value);
+    cu_managed::deallocate_raw(allocation);
   }
 }
 
@@ -186,15 +187,17 @@ TEST(MemoryHelpers, LifetimeAndAllocationFallback)
   EXPECT_EQ(cu_managed_memory_link_probe(), 0);
 
   // No heap: explicit fallback uses malloc and remains constructible.
-  int* fallback = static_cast<int*>(
-      cu_managed::allocate_bytes<cu_managed::allocation_fallback::host_malloc>(
-          sizeof(int)));
+  auto fallback_allocation =
+      cu_managed::allocate_raw<cu_managed::allocation_fallback::host_malloc>(
+          sizeof(int));
+  int* fallback = static_cast<int*>(fallback_allocation.get());
   ASSERT_NE(fallback, nullptr);
+  EXPECT_EQ(fallback_allocation.source,
+            cu_managed::allocation_source::host_malloc);
   cu_managed::construct_at(fallback, 17);
   EXPECT_EQ(*fallback, 17);
   cu_managed::destroy_at(fallback);
-  cu_managed::deallocate_bytes<cu_managed::allocation_fallback::host_malloc>(
-      fallback);
+  cu_managed::deallocate_raw(fallback_allocation);
 
   alignas(int) unsigned char host_bytes[sizeof(int)];
   for(std::size_t i = 0; i < sizeof(int); ++i)
@@ -305,7 +308,7 @@ TEST(MemoryHelpers, LifetimeAndAllocationFallback)
       std::bad_alloc);
 
   EXPECT_THROW(
-      (cu_managed::allocate_bytes<cu_managed::allocation_fallback::none>(
+      (cu_managed::allocate_raw<cu_managed::allocation_fallback::none>(
           sizeof(int))),
       std::bad_alloc);
 
@@ -333,15 +336,15 @@ TEST(MemoryHelpers, LifetimeAndAllocationFallback)
             cu_managed::allocation_source::managed_heap);
   cu_managed::deallocate_raw(managed_raw);
 
-  auto host_required = static_cast<int*>(
-      cu_managed::allocate_bytes<cu_managed::allocation_fallback::none>(
-          sizeof(int)));
+  auto host_required_allocation =
+      cu_managed::allocate_raw<cu_managed::allocation_fallback::none>(
+          sizeof(int));
+  int* host_required = static_cast<int*>(host_required_allocation.get());
   ASSERT_NE(host_required, nullptr);
   cu_managed::construct_at(host_required, 19);
   EXPECT_EQ(*host_required, 19);
   cu_managed::destroy_at(host_required);
-  cu_managed::deallocate_bytes<cu_managed::allocation_fallback::none>(
-      host_required);
+  cu_managed::deallocate_raw(host_required_allocation);
 
   auto raw_values = cu_managed::make_managed_raw_array<int>(4);
   ASSERT_EQ(raw_values.size(), 4u);

@@ -1,6 +1,16 @@
 Change Log / Release Log for CUDAManagedHeap
 ============================================
 
+**Version 0.7.0 — 2026-12-20**
+
+- Split the CMake surface into `cu_managed::library` and `cu_managed::runtime`; application-only headers moved to `include/cu_managed_application/cu_managed/`.
+- Removed `cu_managed::allocator` and `cu_managed::heap` target names in favor of `library`/`runtime`.
+- Removed pointer-only fallback APIs `host::allocate_or_malloc`, `host::deallocate_or_free`, `allocate_bytes`, and `deallocate_bytes`; use `allocate_raw`/`deallocate_raw` or the managed ownership types.
+- Removed the deprecated `<cu_managed/managed_ptr.cuh>` forwarding header.
+- Added `HostFallbackObject` for explicit host-fallback object policies.
+- Curated the `cu_managed_host` installed header set and moved it to a host-only include root.
+- Added the compatibility matrix for the codextest/Jacusi and cuSTL consumers.
+
 **Version 0.6.6 — 2026-12-20**
 
 - Add `allocation_fallback::host_only`, `is_supported_allocation_v<T, Fallback>`, and policy-aware alignment checks for raw arrays, host allocation, and `Object`.

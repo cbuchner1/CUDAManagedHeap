@@ -7,6 +7,7 @@
 #include <cu_managed/host.hpp>
 #include <cu_managed/heap_config.hpp>
 #include <cu_managed/detail/allocation.cuh>
+#include <cu_managed/detail/host_fallback.hpp>
 #ifdef __CUDACC__
 #include "global_heap.cuh"
 #else
@@ -157,7 +158,7 @@ namespace cu_managed
 #if defined(__CUDA_ARCH__)
       cu_managed::freeDevice(ptr);
 #else
-      cu_managed::host::deallocate_or_free(ptr);
+      cu_managed::detail::deallocate_host_or_managed(ptr);
 #endif
     }
 
@@ -169,7 +170,7 @@ namespace cu_managed
 #if defined(__CUDA_ARCH__)
       cu_managed::freeDevice(base);
 #else
-      cu_managed::host::deallocate_or_free(base);
+      cu_managed::detail::deallocate_host_or_managed(base);
 #endif
     }
 
@@ -201,7 +202,7 @@ namespace cu_managed
         return;
       const std::size_t cookie =
           cu_managed::detail::object_array_cookie(static_cast<std::size_t>(alignment));
-      cu_managed::host::deallocate_or_free(static_cast<char*>(ptr) - cookie);
+      cu_managed::detail::deallocate_host_or_managed(static_cast<char*>(ptr) - cookie);
     }
 
     __host__ static void operator delete[](
@@ -231,6 +232,7 @@ namespace cu_managed
     __host__ __device__ ~Object() = default;
   };
 #endif
+  using HostFallbackObject = BasicObject<allocation_fallback::host_malloc>;
   using ManagedObject = BasicObject<allocation_fallback::none>;
   using HostOnlyObject = BasicObject<allocation_fallback::host_only>;
 

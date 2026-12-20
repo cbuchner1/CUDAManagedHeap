@@ -174,10 +174,11 @@ TEST_F(HostFallbackTest, MallocFallbackPointerSurvivesHeapInitialization)
   if(!cu_managed::host::available())
     GTEST_SKIP() << "no CUDA device with managed memory";
 
-  void* pointer = cu_managed::host::allocate_or_malloc(64);
-  ASSERT_NE(pointer, nullptr);
+  auto allocation =
+      cu_managed::allocate_raw<cu_managed::allocation_fallback::host_malloc>(64);
+  ASSERT_NE(allocation.get(), nullptr);
   cu_managed::host::initHeap(8U * 1024U * 1024U);
-  cu_managed::host::deallocate_or_free(pointer);
+  cu_managed::deallocate_raw(allocation);
 }
 
 TEST(CudaErrorHelper, CheckedCallsAndErrors)
@@ -213,5 +214,8 @@ TEST_F(HostApiTest, HostOnlyCompilationAndFallback)
   EXPECT_TRUE(cu_managed::host::heapInitialized());
   const std::size_t tooLarge = std::numeric_limits<std::size_t>::max() / 2;
   EXPECT_THROW(cu_managed::host::allocate(tooLarge), std::bad_alloc);
-  EXPECT_EQ(cu_managed::host::allocate_or_malloc(tooLarge), nullptr);
+  EXPECT_THROW(
+      (cu_managed::allocate_raw<cu_managed::allocation_fallback::host_malloc>(
+          tooLarge)),
+      std::bad_alloc);
 }

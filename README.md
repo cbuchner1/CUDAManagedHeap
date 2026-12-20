@@ -63,8 +63,13 @@ See [Managed smart pointers](docs/managed-smart-pointers.md) for requirements, a
   `is_supported_allocation_v<T, Fallback>`.
 - `<cu_managed/allocation_policy.hpp>` — the `allocation_fallback` policy
   (`none`, `host_malloc`, `host_only`) and alignment-support queries.
+- CMake exposes `cu_managed::library` for the library headers and
+  `cu_managed::runtime` for the application headers (`heap.cuh`, `launch.cuh`,
+  `main.cuh`, `pinned_thread.cuh`). Applications opt into global device
+  `new`/`delete` by including `<cu_managed/heap.cuh>` from the runtime component.
 - CPU-only clients can consume the standalone `cu_managed_host` package
-  (`cu_managed_host::host_only`) without CUDA; see
+  (`cu_managed_host::host_only`) without CUDA; its installed header set is
+  curated to host-safe headers; see
   [CMake integration](docs/cmake-integration.md#host-only-package).
 
 See [Memory utilities](docs/memory-utilities.md) and
@@ -85,8 +90,8 @@ host ABI are compile-time properties.
 
 | Consumer | Release | Required package |
 |---|---|---|
-| codextest (Jacusi) | 0.5.0 | `cu_managed 0.6.6 EXACT` (CUDA) or `cu_managed_host 0.6.6 EXACT` (CPU-only) |
-| cuSTL | 0.4.0 | `cu_managed 0.6.6 EXACT` (CUDA) or `cu_managed_host 0.6.6 EXACT` (CPU-only) |
+| codextest (Jacusi) | 0.6.0 | `cu_managed 0.7.0 EXACT` (CUDA) or `cu_managed_host 0.7.0 EXACT` (CPU-only) |
+| cuSTL | 0.4.0 | `cu_managed 0.7.0 EXACT` (CUDA) or `cu_managed_host 0.7.0 EXACT` (CPU-only) |
 
 All targets contributing managed/device code to one final link must use the
 same generated `cu_managed::heap_config`. Applications own the global heap
