@@ -4,11 +4,11 @@
   <img src="images/cudaManagedHeap_Logo.png" alt="CUDAManagedHeap logo" width="512">
 </p>
 
+A heap for CUDA using managed memory space that works for CPU and GPU objects alike.
+
 <p align="center">
   <a href="https://cbuchner1.github.io/CUDAManagedHeap/"><strong>Developer documentation</strong></a>
 </p>
-
-A heap for CUDA using managed memory space that works for CPU and GPU objects alike.
 
 
 ## About
@@ -185,6 +185,26 @@ clang; use the presets (or pass `CMAKE_CUDA_COMPILER` explicitly) to choose nvcc
   workers can use private heaps while the main thread keeps the global heap.
   See [Concurrency and scope limitations](docs/concurrency.md).
 
+
+## License
+
+CUDAManagedHeap is distributed under the MIT-style license in
+[LICENSE](LICENSE). Copyright is retained by the original authors of each
+portion of the project:
+
+- **ScatterAlloc implementation and derived portions** retain the copyright
+  notices and author attribution of the original authors:
+  Copyright (C) 2012 Institute for Computer Graphics and Vision, Graz
+  University of Technology; Copyright (C) 2014 Institute of Radiation Physics,
+  Helmholtz-Zentrum Dresden - Rossendorf. Authors: Markus Steinberger,
+  Bernhard Kainz, Michael Kenzel, and Rene Widera.
+- **CUDAManagedHeap-specific additions and modifications** are Copyright
+  (C) 2026 Christian Buchner and contributors.
+- Individual files may carry their own copyright and author notices; those
+  notices govern the corresponding files.
+
+The CUDAManagedHeap notices do not replace or extend copyright in the original
+ScatterAlloc code.
 
 ## Resources
 

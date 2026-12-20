@@ -31,3 +31,16 @@
   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
   THE SOFTWARE.
 */
+
+
+/*
+  CUDAManagedHeap-specific additions and modifications
+  ----------------------------------------------------
+
+  Copyright (C) 2026 Christian Buchner and contributors
+
+  These additions and modifications are distributed under the MIT-style terms
+  reproduced above. Copyright in ScatterAlloc-derived portions remains with
+  their original authors as listed in the ScatterAlloc notice above; this
+  notice does not extend the CUDAManagedHeap copyright to those portions.
+*/
