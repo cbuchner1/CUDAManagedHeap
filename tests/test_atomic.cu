@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
 #include <cu_managed/atomic.cuh>
 
 #include <cuda_runtime.h>

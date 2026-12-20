@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
 // Device-only intrusive ownership. The reference count lives in the managed
 // object and uses device-scope atomics.
 

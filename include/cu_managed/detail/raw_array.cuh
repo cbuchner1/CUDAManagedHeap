@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
 #pragma once
 
 // Runtime-sized unique ownership of uninitialized managed element storage.

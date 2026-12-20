@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
 #pragma once
 
 // Default project heap configuration. A build that calls

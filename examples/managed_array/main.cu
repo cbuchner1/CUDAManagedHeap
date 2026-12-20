@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
 // Runtime-sized shared array ownership in managed memory, consumed by a
 // CUDA kernel through its element pointer.
 

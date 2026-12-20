@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
 // Host/device mutual exclusion around a managed counter.
 
 #include <cu_managed/host.hpp>

@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
 // Host/device shared ownership with a managed control block. The shared
 // pointer object is stored in managed memory so the kernel can copy it and
 // participate in reference counting; the weak pointer is checked on the host.

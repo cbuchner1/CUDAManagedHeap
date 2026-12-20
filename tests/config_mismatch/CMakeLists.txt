@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: MIT
+#
+# Copyright (C) 2026 Christian Buchner
+
 cmake_minimum_required(VERSION 3.25)
 project(cu_managed_config_mismatch LANGUAGES CXX)
 

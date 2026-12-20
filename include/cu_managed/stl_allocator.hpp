@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
 #pragma once
 
 // STL allocator backed by the global managed heap. It is useful for host-side

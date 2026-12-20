@@ -79,6 +79,23 @@ have the authority to submit the contribution under the project's license.
 Contributors retain copyright in their contributions. If you cannot certify the
 DCO statements for a contribution, do not submit it.
 
+## Copyright notices
+
+New C++, CUDA, CMake, test, and example files authored for CUDAManagedHeap begin
+with:
+
+```cpp
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+```
+
+CMake files use `#` comments for the same header. Files incorporating original
+ScatterAlloc code retain the original copyright notices and list later
+modifications with `SPDX-FileContributor`; they must not replace or remove the
+upstream attribution. Markdown guides remain covered by the project-level
+[LICENSE](LICENSE) and attribution in the README.
+
 ## Documentation
 
 The published documentation is built from the Markdown guides in `docs/` and

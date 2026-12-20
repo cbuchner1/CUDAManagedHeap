@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
 #pragma once
 
 // Host-only consumer API. This header is valid in plain C++ translation units

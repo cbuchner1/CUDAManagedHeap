@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
 // Integration example: one global managed heap, device new/delete redirected
 // by <cu_managed/heap.cuh>, and an explicitly composed heap_scope plus
 // run_on_pinned_stack worker. The container derives from cu_managed::Object.

@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
 #pragma once
 
 // Host/device system-scope atomic reference. This is the single public

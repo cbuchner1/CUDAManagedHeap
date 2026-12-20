@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
 #include <cu_managed/global_heap.cuh>
 
 #include <cuda_runtime.h>

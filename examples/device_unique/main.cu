@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
 // Device-local unique ownership: the object is created, used, and destroyed
 // inside the kernel. Host code never owns or deletes it.
 

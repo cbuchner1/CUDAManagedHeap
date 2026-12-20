@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
 // Intrusive managed ownership. The payload derives from managed_ref_counted,
 // so its refcount is part of the managed object.
 

@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
 #define _DEBUG 1
 #include <cu_managed/allocator.cuh>
 #include <cu_managed/global_heap.cuh>

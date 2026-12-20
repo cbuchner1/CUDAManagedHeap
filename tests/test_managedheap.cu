@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif

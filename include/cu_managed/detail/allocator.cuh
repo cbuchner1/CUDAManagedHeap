@@ -1,3 +1,13 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2012 Institute for Computer Graphics and Vision,
+//                    Graz University of Technology
+// Copyright (C) 2014 Institute of Radiation Physics,
+//                    Helmholtz-Zentrum Dresden - Rossendorf
+//
+// CUDAManagedHeap modifications:
+// SPDX-FileContributor: 2026 Christian Buchner
+
 /*
   ScatterAlloc: Massively Parallel Dynamic Memory Allocation for the GPU.
   http://www.icg.tugraz.at/project/mvp

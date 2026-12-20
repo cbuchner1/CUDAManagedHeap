@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: MIT
+#
+# Copyright (C) 2026 Christian Buchner
+
 if(NOT DEFINED CU_MANAGED_BUILD_DIR)
   message(FATAL_ERROR "CU_MANAGED_BUILD_DIR is required")
 endif()

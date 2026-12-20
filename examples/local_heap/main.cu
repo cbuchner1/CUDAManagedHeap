@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
 // Local-heap example: one explicitly owned ManagedHeap instance instead of the
 // process-wide heap. It demonstrates the explicit-heap allocate/deallocate
 // helpers, constructed arrays, make_host_unique_on(), and temporarily redirecting device

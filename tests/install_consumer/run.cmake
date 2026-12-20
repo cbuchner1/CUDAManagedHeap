@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: MIT
+#
+# Copyright (C) 2026 Christian Buchner
+
 foreach(required HEAP_BUILD_DIR SOURCE_DIR INSTALL_PREFIX CONSUMER_BUILD_DIR)
   if(NOT DEFINED ${required})
     message(FATAL_ERROR "${required} is required")

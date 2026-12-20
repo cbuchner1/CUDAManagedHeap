@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
 // Device-only shared and weak ownership using device-scope atomics. The host
 // never accesses the control block.
 

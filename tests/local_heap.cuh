@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
 // Small local-heap helper for the parameterized allocator tests.
 //
 // Unlike <cu_managed/heap.cuh>, this creates one explicit heap instance and

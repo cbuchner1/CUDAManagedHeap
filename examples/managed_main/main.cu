@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
 // Demonstrates the cu_managed_main header from <cu_managed/main.cuh>. The
 // header supplies main() and runs cu_managed_main() on a pinned-stack worker;
 // heap ownership is intentionally composed by the application.

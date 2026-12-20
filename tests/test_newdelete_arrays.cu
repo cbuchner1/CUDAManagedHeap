@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
 // Regression tests for the device array forms of new/delete.
 //
 // nvcc writes an element-count cookie directly in front of the pointer returned

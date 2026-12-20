@@ -1,3 +1,11 @@
+# SPDX-License-Identifier: MIT
+#
+# Copyright (C) 2012 Institute for Computer Graphics and Vision,
+#                    Graz University of Technology
+# Copyright (C) 2014 Institute of Radiation Physics,
+#                    Helmholtz-Zentrum Dresden - Rossendorf
+# Copyright (C) 2026 Christian Buchner
+
 cmake_minimum_required(VERSION 3.20)
 
 # Defaults for a plain configure. CMake presets override these per build tree.

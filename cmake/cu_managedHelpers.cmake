@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: MIT
+#
+# Copyright (C) 2026 Christian Buchner
+
 # Helpers for consumers of cu_managed.
 #
 # cu_managed_enable_global_heap(target) enables the global device new/delete

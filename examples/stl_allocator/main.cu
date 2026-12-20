@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+//
+// Copyright (C) 2026 Christian Buchner
+
 // STL-allocator example: a std::vector<int> whose element storage lives on the
 // managed heap, consumed directly by a CUDA kernel. The vector object itself
 // remains a host object; only its element buffer is device-accessible.
