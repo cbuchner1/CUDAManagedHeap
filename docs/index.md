@@ -9,6 +9,10 @@ This documentation covers heap configuration, allocator internals, managed
 objects and smart pointers, memory utilities, synchronization, testing, and
 CMake integration.
 
+## Projects using CUDAManagedHeap
+
+- [cuSTL](https://github.com/cbuchner1/cuSTL) — a subset of the STL for CUDA & CPU, built on CUDAManagedHeap's managed heap, object lifetime, and system-scope synchronization facilities. See the [cuSTL developer documentation](https://cbuchner1.github.io/cuSTL/).
+
 ```{toctree}
 :maxdepth: 2
 :caption: Guides

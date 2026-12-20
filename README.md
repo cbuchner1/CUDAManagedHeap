@@ -130,11 +130,18 @@ for the formula and full table.
 
 * For applications that like to share heap space between CPU and GPU
 
+## Projects using CUDAManagedHeap
+
+- [cuSTL](https://github.com/cbuchner1/cuSTL) — a subset of the STL for CUDA & CPU. It provides host/device containers, algorithms, numeric operations, and explicit device execution policies backed by CUDAManagedHeap's managed heap, object lifetime, and system-scope synchronization facilities. See the [cuSTL developer documentation](https://cbuchner1.github.io/cuSTL/).
+
 ## Documentation
 
 The documentation site is built with Sphinx from the Markdown guides in `docs/`
 and a Doxygen API reference generated from the public headers. The GitHub
-Actions workflow builds the site on every pull request. See
+Actions workflow builds the site on every pull request. On pushes to `master`,
+the deploy job publishes the site to GitHub Pages when the
+`CUDAMANAGEDHEAP_DEPLOY_PAGES` Actions variable is enabled. The published site
+is at <https://cbuchner1.github.io/CUDAManagedHeap/>. See
 [Contributing](CONTRIBUTING.md) for the local documentation build and the
 Developer Certificate of Origin requirements.
 
