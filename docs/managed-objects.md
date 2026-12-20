@@ -105,7 +105,7 @@ For objects that cross the host/device boundary, prefer non-virtual
 implementations. Keep polymorphic objects entirely within one execution space.
 
 See the CUDA Programming Guide's
-[Virtual Functions](https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html#virtual-functions)
+[Virtual Functions](https://docs.nvidia.com/cuda/cuda-c-programming-guide/index.html)
 section for the toolchain rules.
 
 A dedicated helper example is

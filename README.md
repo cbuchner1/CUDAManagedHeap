@@ -4,6 +4,10 @@
   <img src="images/cudaManagedHeap_Logo.png" alt="CUDAManagedHeap logo" width="512">
 </p>
 
+<p align="center">
+  <a href="https://cbuchner1.github.io/CUDAManagedHeap/"><strong>Developer documentation</strong></a>
+</p>
+
 A heap for CUDA using managed memory space that works for CPU and GPU objects alike.
 
 
