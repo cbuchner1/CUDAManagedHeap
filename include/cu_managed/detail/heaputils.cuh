@@ -39,61 +39,12 @@
 
 #pragma once
 
-#include <string>
-#include <sstream>
-#include <stdexcept>
+#include <cu_managed/cuda_error.cuh>
 #include <cu_managed/atomic.cuh>
 #ifndef __CUDA_ARCH__
 #include <atomic>
 #endif
 
-namespace CUDA
-{
-  class error : public std::runtime_error
-  {
-  private:
-    static std::string genErrorString(cudaError error, const char* file, int line)
-    {
-      std::ostringstream msg;
-      msg << file << '(' << line << "): error: " << cudaGetErrorString(error);
-      return msg.str();
-    }
-  public:
-    error(cudaError error, const char* file, int line)
-      : runtime_error(genErrorString(error, file, line))
-    {
-    }
-
-    error(cudaError error)
-      : runtime_error(cudaGetErrorString(error))
-    {
-    }
-
-    error(const std::string& msg)
-      : runtime_error(msg)
-    {
-    }
-  };
-
-  inline void checkError(cudaError error, const char* file, int line)
-  {
-    if (error != cudaSuccess)
-      throw CUDA::error(error, file, line);
-  }
-
-  inline void checkError(const char* file, int line)
-  {
-    checkError(cudaGetLastError(), file, line);
-  }
-
-  inline void checkError()
-  {
-    checkError(cudaGetLastError(), nullptr, 0);
-  }
-
-#define CUDA_CHECKED_CALL(call) CUDA::checkError(call, __FILE__, __LINE__)
-#define CUDA_CHECK_ERROR() CUDA::checkError(__FILE__, __LINE__)
-}
 
 #ifndef __CUDACC__
 

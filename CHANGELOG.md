@@ -1,6 +1,12 @@
 Change Log / Release Log for CUDAManagedHeap
 ============================================
 
+**Version 0.6.5 — 2026-12-20**
+
+- Enable `LARGE_ALLOCATIONS` by default, using 64-bit page-table chunk sizes and permitting single allocations above 4 GiB.
+- Update tests and documentation for the default large-allocation mode.
+- Add the public `<cu_managed/cuda_error.cuh>` header exposing `CUDA::error`, `CUDA::checkError`, `CUDA_CHECKED_CALL`, and `CUDA_CHECK_ERROR`.
+
 **Version 0.6.4 — 2026-12-20**
 
 - Expand Doxygen developer documentation for the main API surfaces: managed and device smart pointers, runtime arrays, raw allocation, lifetime utilities, synchronization, atomics, host API, global heap lifecycle, allocators, and launch helpers.

@@ -64,9 +64,9 @@ Raw array storage without construction is available as
 
 Both forms assume `alignof(T) <= cu_managed::heap_config::dataAlignment`.
 `allocate_array<T>` requires a default constructor; like `new T[n]`, it leaves
-scalar elements uninitialized. Single allocations above 4 GiB require
-`LARGE_ALLOCATIONS ON` in the generated configuration; the default keeps the
-compact 32-bit PTE layout. The global `new[]`/`delete[]` replacements
+scalar elements uninitialized. Large-allocation mode is enabled by default, so
+single allocations above 4 GiB are supported; disabling it keeps the compact
+32-bit PTE layout. The global `new[]`/`delete[]` replacements
 remain available when ordinary C++ array semantics (and nvcc's cookie
 behaviour) are required; those replacements are device-only, so use
 `allocate_array` when host/device cross-deletion matters.

@@ -10,7 +10,7 @@ cu_managed_configure(my_app
     DATA_ALIGNMENT 16
     RESET_FREED_PAGES ON
     REPLACE_DEVICE_NEW_DELETE ON
-    LARGE_ALLOCATIONS OFF)
+    LARGE_ALLOCATIONS ON)
 ```
 
 See [CMake integration](cmake-integration.md). The installed default header
@@ -33,9 +33,9 @@ which would pass a non-device-accessible `this` to the initialization kernel.
 
 ## Metadata and region overhead
 
-Large-allocation mode stores a 16-byte PTE (8-byte chunk size plus two 32-bit
-fields). The default mode uses 12 bytes. Each region additionally has one
-32-bit region counter, so:
+Large-allocation mode is enabled by default and stores a 16-byte PTE (8-byte
+chunk size plus two 32-bit fields). Disabling large allocations uses a 12-byte
+PTE. Each region additionally has one 32-bit region counter, so:
 
 ```text
 bytes per region = regionsize * (pagesize + PTE) + 4
@@ -170,22 +170,22 @@ fails, `initHeap()` falls back to a non-growing pool of `memsize` bytes.
 A total pool in the range of current GPU memory is well inside the heap's
 addressing limits, but several limits matter:
 
-* **Single allocation:** the allocator stores one request size in the 32-bit
-  `PTE.chunksize` field. `ManagedHeap::alloc()` returns `nullptr` above
-  `UINT32_MAX`; `cu_managed::allocate()` throws `std::bad_alloc` on the host and
-  traps on the device, and the global `new`/`new[]` replacements trap. A single
-  allocation is therefore limited to just under 4 GiB by default, independent
-  of the total pool size. Set `LARGE_ALLOCATIONS ON` in
-  `cu_managed_configure()` to widen `PTE.chunksize` and the page-based paths to
-  64 bits; this is opt-in and costs four extra PTE bytes plus 64-bit atomics.
+* **Single allocation:** with `LARGE_ALLOCATIONS OFF`, the allocator stores one
+  request size in the 32-bit `PTE.chunksize` field. `ManagedHeap::alloc()`
+  returns `nullptr` above `UINT32_MAX`; `cu_managed::allocate()` throws
+  `std::bad_alloc` on the host and traps on the device, and the global
+  `new`/`new[]` replacements trap. Large-allocation mode is enabled by default
+  and widens `PTE.chunksize` and the page-based paths to 64 bits, at the cost
+  of four extra PTE bytes plus 64-bit atomics.
 * **Page indices:** `_numpages`, `_maxpages`, and PTE page indices are 32-bit.
   With 16 KiB pages this addresses up to 64 TiB; 32/64/128 KiB pages address
   more. Current VRAM is far below that.
 * **Region count:** the constructor computes `maxregions` as a 32-bit value.
   With the default 16 KiB page and `regionsize = 16`, that is roughly 1 PiB of
   pool, so it is not a practical VRAM limit.
-* **Metadata:** one 12-byte PTE per page plus one 32-bit counter per region
-  lives inside the same pool. At 16 KiB pages the overhead is a few tenths of a
+* **Metadata:** one 16-byte PTE per page in the default large-allocation mode
+  (12 bytes when large allocations are disabled), plus one 32-bit counter per
+  region, lives inside the same pool. At 16 KiB pages the overhead is a few tenths of a
   percent, but the constructor zeroes all `maxpages` PTEs eagerly. A pool sized
   to a large fraction of VRAM therefore has a measurable startup cost and
   metadata footprint.

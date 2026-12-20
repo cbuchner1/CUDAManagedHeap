@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <limits>
 #include <stdexcept>
 #include <thread>
 #include <vector>
@@ -34,7 +35,7 @@ namespace
     *trying = cu_managed::device::try_allocate(16);
     *tooLargeIsNull =
         cu_managed::device::try_allocate(
-            static_cast<std::size_t>(UINT32_MAX) + 1) == nullptr ? 1 : 0;
+            std::numeric_limits<std::size_t>::max() / 2) == nullptr ? 1 : 0;
   }
 
   __global__ void deviceNamespaceDeallocate(void* throwing, void* trying)
@@ -83,10 +84,10 @@ TEST_F(GlobalHeapTest, TryLayerDoesNotThrow)
   cu_managed::try_deallocate(block);
 
   EXPECT_EQ(cu_managed::try_allocate(
-                static_cast<std::size_t>(UINT32_MAX) + 1),
+                std::numeric_limits<std::size_t>::max() / 2),
             nullptr);
   EXPECT_THROW(cu_managed::allocate(
-                   static_cast<std::size_t>(UINT32_MAX) + 1),
+                   std::numeric_limits<std::size_t>::max() / 2),
                std::bad_alloc);
 }
 
@@ -104,7 +105,7 @@ TEST_F(GlobalHeapTest, DeviceTryLayerDoesNotTrap)
   *tooLargeReturnedNull = 0;
 
   tryAllocateDevice<<<1, 1>>>(
-      out, static_cast<std::size_t>(UINT32_MAX) + 1, tooLargeReturnedNull);
+      out, std::numeric_limits<std::size_t>::max() / 2, tooLargeReturnedNull);
   ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
   ASSERT_NE(*out, nullptr);
   EXPECT_EQ(*tooLargeReturnedNull, 1);

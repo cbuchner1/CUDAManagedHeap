@@ -30,7 +30,7 @@ namespace cu_managed
     static constexpr bool use_coalescing = true;
     static constexpr bool resetfreedpages = true;
     static constexpr bool replace_device_new_delete = true;
-    static constexpr bool large_allocations = false;
+    static constexpr bool large_allocations = true;
     static constexpr unsigned minChunkSize = 0x10;
     static constexpr unsigned dataAlignment = 0x10;
 

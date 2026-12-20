@@ -101,6 +101,25 @@ the error to `stderr` and call `std::terminate()`. They do not silently swallow
 the failure. Use the explicit `destroyHeap()` when the caller wants an
 exception instead.
 
+## CUDA runtime error checks
+
+The public `<cu_managed/cuda_error.cuh>` header exposes the host-side CUDA
+runtime error helpers used by the allocator implementation:
+
+```cpp
+#include <cu_managed/cuda_error.cuh>
+
+CUDA_CHECKED_CALL(cudaMallocManaged(&ptr, bytes));
+CUDA_CHECK_ERROR();
+```
+
+`CUDA_CHECKED_CALL(expr)` calls `CUDA::checkError(expr, __FILE__, __LINE__)`
+and throws `CUDA::error` when `expr` does not return `cudaSuccess`.
+`CUDA_CHECK_ERROR()` checks the pending result from `cudaGetLastError()`.
+`CUDA::error` derives from `std::runtime_error`; the checked-call constructors
+include the source file, line, and CUDA error string in `what()`. These are
+host-side helpers; device-side failures follow the allocation contract above.
+
 ## Device error reporting
 
 A device allocation failure cannot be caught on the host. If a kernel must

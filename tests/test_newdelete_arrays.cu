@@ -18,6 +18,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <limits>
 
 namespace
 {
@@ -193,7 +194,7 @@ TEST_F(NewDeleteArrayTest, ManagedArrayCrossDeletion)
 
 TEST_F(NewDeleteArrayTest, AllocationSizeCap)
 {
-  const std::size_t tooLarge = static_cast<std::size_t>(UINT32_MAX) + 1;
+  const std::size_t tooLarge = std::numeric_limits<std::size_t>::max() / 2;
   EXPECT_EQ(cu_managed::detail::hostHeap->alloc(tooLarge), nullptr);
   EXPECT_THROW(cu_managed::allocate(tooLarge), std::bad_alloc);
 }

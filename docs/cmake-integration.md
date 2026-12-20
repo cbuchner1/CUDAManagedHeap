@@ -35,7 +35,7 @@ cu_managed_configure(my_app
     RESET_FREED_PAGES ON
     USE_COALESCING ON
     REPLACE_DEVICE_NEW_DELETE ON
-    LARGE_ALLOCATIONS OFF
+    LARGE_ALLOCATIONS ON
     MAX_POOL_PERCENT 90)
 ```
 
@@ -129,10 +129,10 @@ is:
 - If a plain C++ component must drive a local heap, add a CUDA-side bridge or
   factory; none is currently provided.
 
-`LARGE_ALLOCATIONS` is off by default. Turning it on widens the PTE chunk-size
-field to 64 bits and enables single allocations above 4 GiB. The extra four
-bytes per PTE and 64-bit page-based atomics are paid only by targets that opt
-in.
+`LARGE_ALLOCATIONS` is on by default. It widens the PTE chunk-size field to
+64 bits and enables single allocations above 4 GiB. Disabling it saves four
+bytes per PTE and uses 32-bit page-based atomics, but limits single allocations
+to at most 4 GiB.
 
 ## Choosing the heap integration
 

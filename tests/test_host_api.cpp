@@ -2,12 +2,15 @@
 //
 // Copyright (C) 2026 Christian Buchner
 
+#include <cu_managed/cuda_error.cuh>
 #include <cu_managed/host.hpp>
 
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
+#include <string>
 
 struct Counted
 {
@@ -75,7 +78,7 @@ TEST_F(HostApiTest, TryLayerReturnsNullInsteadOfThrowing)
   ASSERT_NE(block, nullptr);
   cu_managed::host::try_deallocate(block);
   EXPECT_EQ(cu_managed::host::try_allocate(
-                static_cast<std::size_t>(UINT32_MAX) + 1),
+                std::numeric_limits<std::size_t>::max() / 2),
             nullptr);
 }
 
@@ -94,10 +97,35 @@ TEST_F(HostApiTest, ArrayConstructionAndExceptionSafety)
   EXPECT_EQ(Throwing::constructed, 2);
 }
 
+TEST(CudaErrorHelper, CheckedCallsAndErrors)
+{
+  EXPECT_NO_THROW(CUDA_CHECKED_CALL(cudaSuccess));
+  (void)cudaGetLastError();
+  EXPECT_NO_THROW(CUDA_CHECK_ERROR());
+
+  EXPECT_THROW(CUDA::checkError(cudaErrorInvalidValue, "cuda_error_test", 7),
+               CUDA::error);
+  try
+  {
+    CUDA::checkError(cudaErrorInvalidValue, "cuda_error_test", 7);
+    FAIL() << "CUDA::checkError must throw for a failed CUDA result";
+  }
+  catch(const CUDA::error& error)
+  {
+    const std::string message = error.what();
+    EXPECT_NE(message.find("cuda_error_test(7): error: "), std::string::npos);
+    EXPECT_NE(message.find(cudaGetErrorString(cudaErrorInvalidValue)),
+              std::string::npos);
+  }
+
+  EXPECT_STREQ(CUDA::error(cudaErrorInvalidValue).what(),
+               cudaGetErrorString(cudaErrorInvalidValue));
+}
+
 TEST_F(HostApiTest, HostOnlyCompilationAndFallback)
 {
   EXPECT_TRUE(cu_managed::host::heapInitialized());
-  const std::size_t tooLarge = static_cast<std::size_t>(UINT32_MAX) + 1;
+  const std::size_t tooLarge = std::numeric_limits<std::size_t>::max() / 2;
   EXPECT_THROW(cu_managed::host::allocate(tooLarge), std::bad_alloc);
   EXPECT_EQ(cu_managed::host::allocate_or_malloc(tooLarge), nullptr);
 }

@@ -1208,9 +1208,16 @@ TEST_F(ManagedHeapTest, ArenaLargePageAllocationGrowth)
 
 TEST_F(ManagedHeapTest, RejectsAboveFourGiB)
 {
-    EXPECT_FALSE(heap_t::supports_large_allocations);
-    EXPECT_EQ(theHeap_ph->alloc(static_cast<std::size_t>(UINT32_MAX) + 1),
-              nullptr);
+    if constexpr(heap_t::supports_large_allocations)
+    {
+        GTEST_SKIP() << "large allocations are enabled in this configuration";
+    }
+    else
+    {
+        EXPECT_FALSE(heap_t::supports_large_allocations);
+        EXPECT_EQ(theHeap_ph->alloc(static_cast<std::size_t>(UINT32_MAX) + 1),
+                  nullptr);
+    }
 }
 
 TEST_F(ManagedHeapTest, ArenaValidation)
