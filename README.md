@@ -88,11 +88,6 @@ The CUDA heap and its CPU-only host package share one version. Consumer
 libraries require the exact release because the default heap configuration and
 host ABI are compile-time properties.
 
-| Consumer | Release | Required package |
-|---|---|---|
-| codextest (Jacusi) | 0.6.0 | `cu_managed 0.7.0 EXACT` (CUDA) or `cu_managed_host 0.7.0 EXACT` (CPU-only) |
-| cuSTL | 0.4.0 | `cu_managed 0.7.0 EXACT` (CUDA) or `cu_managed_host 0.7.0 EXACT` (CPU-only) |
-
 All targets contributing managed/device code to one final link must use the
 same generated `cu_managed::heap_config`. Applications own the global heap
 lifecycle and the opt-in global device `new`/`delete` replacement; libraries
