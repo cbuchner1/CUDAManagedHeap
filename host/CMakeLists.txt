@@ -4,7 +4,7 @@
 
 cmake_minimum_required(VERSION 3.20)
 
-project(cu_managed_host VERSION 0.7.0 LANGUAGES CXX)
+project(cu_managed_host VERSION 0.7.1 LANGUAGES CXX)
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)

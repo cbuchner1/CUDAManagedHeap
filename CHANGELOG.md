@@ -1,6 +1,12 @@
 Change Log / Release Log for CUDAManagedHeap
 ============================================
 
+**Version 0.7.1 — 2026-12-21**
+
+- Fix the nvcc host-pass link failure caused by using the CUDA device builtin
+  `warpSize` from host code in the allocator hash path. The host pass now uses
+  the host warp width (32) while device code keeps the native `warpSize`.
+
 **Version 0.7.0 — 2026-12-20**
 
 - Split the CMake surface into `cu_managed::library` and `cu_managed::runtime`; application-only headers moved to `include/cu_managed_application/cu_managed/`.

@@ -636,7 +636,14 @@ namespace cu_managed
     {
       uint pagesperblock = _maxpages/accessblocks;
       uint active = activePages();
+#if defined(__CUDA_ARCH__)
       uint reloff = warpSize*bytes / pagesize;
+#else
+      // nvcc defines __CUDACC__ in the host pass too, where the CUDA
+      // device-builtin warpSize is not a resolvable host symbol. The host
+      // path only needs the warp width as a hash constant.
+      uint reloff = 32u*bytes / pagesize;
+#endif
       uint startpage = (bytes*hashingK + hashingDistMP*smid() + (hashingDistWP+hashingDistWPRel*reloff)*warpid() ) % pagesperblock;
       uint maxchunksize = std::min(pagesize,std::max(wastefactor*bytes, static_cast<uint>(minChunkSize1)));
       uint startblock = SWatomicLoad(&_firstfreeblock);
