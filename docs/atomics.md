@@ -54,8 +54,7 @@ concurrent managed access and system-scope atomics. Device-local `Local = true`
 objects do not need to be in managed memory.
 
 Device-scope reference counters in `device_shared_ptr`, `device_weak_ptr`, and
-`device_ref_counted`, and the allocator's shared-memory warp counter, remain
-outside this system-scope facade. They use device/block-scope atomics
-intentionally.
+`device_ref_counted` remain outside this system-scope facade. They use
+device/block-scope atomics intentionally.
 
 See [Synchronization](synchronization.md) for the mutex built on this facade.

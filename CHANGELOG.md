@@ -1,6 +1,15 @@
 Change Log / Release Log for CUDAManagedHeap
 ============================================
 
+**Unreleased**
+
+- Replace the allocator's shared-memory warp-coalescing metadata with warp
+  ballot/shuffle primitives. The coalesced allocation size and per-lane offsets
+  are computed by a warp prefix sum, and the allocated base pointer is broadcast
+  with `__shfl_sync`; the shared-memory `warp_sizecounter`/`warp_res` arrays are
+  gone. This removes the shared-memory racecheck warnings in
+  `alloc_internal_coalesced`, including the partial-warp path.
+
 **Version 0.7.2 — 2026-12-24**
 
 - Fix high-contention page-based allocation/free hangs. Add explicit

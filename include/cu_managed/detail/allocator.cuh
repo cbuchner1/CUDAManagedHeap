@@ -1022,68 +1022,79 @@ namespace cu_managed
      */
     __device__ void* alloc_internal_coalesced(uint bytes)
     {
-      //shared structs to use
-      __shared__ uint warp_sizecounter[32];
-      __shared__ char* warp_res[32];
+      // Identify the participating threads at the beginning of this function.
+      const uint mask = __activemask();
+      const uint lane = cu_managed::detail::laneid();
 
-      // identify the participating threads at the beginning of this function
-      auto mask = __activemask();
+      // Take care of padding.
+      bytes = (bytes + dataAlignment - 1) & ~(dataAlignment - 1);
 
-      //take care of padding
-      bytes = (bytes + dataAlignment - 1) & ~(dataAlignment-1);
+      const bool coalescible = bytes > 0 && bytes < (pagesize / 32);
+      const uint coalescibleMask = __ballot_sync(mask, coalescible);
+      const uint threadcount = __popc(coalescibleMask);
 
-      bool can_use_coalescing = false;
       uint myoffset = 0;
-      uint warpid = cu_managed::detail::warpid();
-
-      //init with initial counter
-      warp_sizecounter[warpid] = 16;
-
-#if __CUDA_ARCH__ >= 700
-      // ensure all threads of the warp have written the initial counter
-      __syncwarp(mask);
-#endif
-
-      bool coalescible = bytes > 0 && bytes < (pagesize / 32);
-      uint threadcount = __popc(__ballot_sync(mask, coalescible));
-
-      if (coalescible && threadcount > 1)
-      {
-        // warp_sizecounter lives in shared memory. Use the block-scope
-        // atomic; atomicAdd_system() is for global/system-scope memory and is
-        // not a valid shared-memory atomic on all toolchains.
-        myoffset = atomicAdd(&warp_sizecounter[warpid], bytes);
-        can_use_coalescing = true;
-      }
-
-#if __CUDA_ARCH__ >= 700
-      // wait for all SWatomicAdds to finish so warp_sizecounter holds the final value
-      __syncwarp(mask);
-#endif
-
       uint req_size = bytes;
-      if (can_use_coalescing)
-        req_size = (myoffset == 16) ? warp_sizecounter[warpid] : 0;
+      uint leader = 0;
+      const bool can_use_coalescing = coalescible && threadcount > 1;
+
+      if (threadcount > 1)
+      {
+        // Compute offsets entirely within the warp. Lanes with non-coalescible
+        // requests contribute zero bytes; the first coalescible lane owns the
+        // 16-byte header and allocates the combined block.
+        leader = static_cast<uint>(__ffs(coalescibleMask) - 1);
+        if (mask == 0xffffffffu)
+        {
+          const uint weight = coalescible ? bytes : 0;
+          uint scan = weight;
+          #pragma unroll
+          for (int offset = 1; offset < 32; offset <<= 1)
+          {
+            const uint upstream = __shfl_up_sync(0xffffffffu, scan, offset);
+            if (lane >= static_cast<uint>(offset))
+              scan += upstream;
+          }
+          myoffset = 16 + scan - weight;
+          const uint total = __shfl_sync(0xffffffffu, scan, 31);
+          if (can_use_coalescing)
+            req_size = (myoffset == 16) ? (16 + total) : 0;
+        }
+        else
+        {
+          uint prefix = 16;
+          uint total = 16;
+          for (uint bits = coalescibleMask; bits != 0; bits &= bits - 1)
+          {
+            const int src = __ffs(bits) - 1;
+            const uint value = __shfl_sync(mask, bytes, src);
+            if (lane > static_cast<uint>(src))
+              prefix += value;
+            total += value;
+          }
+          myoffset = prefix;
+          if (can_use_coalescing)
+            req_size = (myoffset == 16) ? total : 0;
+        }
+      }
 
       char* myalloc = (char*)alloc_internal_direct(req_size);
-      if (req_size && can_use_coalescing)
-      {
-        warp_res[warpid] = myalloc;
-        if (myalloc != 0)
-          *(uint*)myalloc = threadcount;
-      }
-      __threadfence_block();
-#if __CUDA_ARCH__ >= 700
-      __syncwarp(mask);
-#endif
+      if (req_size && can_use_coalescing && myalloc != 0)
+        *(uint*)myalloc = threadcount;
 
-      void *myres = myalloc;
-      if(can_use_coalescing)
+      void* myres = myalloc;
+      if (threadcount > 1)
       {
-        if(warp_res[warpid] != 0)
-          myres = warp_res[warpid] + myoffset;
-        else
-          myres = 0;
+        __threadfence_block();
+#if __CUDA_ARCH__ >= 700
+        __syncwarp(mask);
+#endif
+        unsigned long long base =
+            reinterpret_cast<unsigned long long>(myalloc);
+        base = __shfl_sync(mask, base, leader);
+        char* coalescedBase = reinterpret_cast<char*>(base);
+        if (can_use_coalescing)
+          myres = coalescedBase ? coalescedBase + myoffset : 0;
       }
       return myres;
     }
