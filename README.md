@@ -207,14 +207,6 @@ clang; use the presets (or pass `CMAKE_CUDA_COMPILER` explicitly) to choose nvcc
 
 * Extending the stress tests to longer randomized runs.
 
-* Multi-device support: a per-device heap map or explicit per-device heap
-  contexts, with device-ID guards and one heap per device.
-
-* Concurrent heap scopes: thread-local scopes or explicit heap contexts, so
-  workers can use private heaps while the main thread keeps the global heap.
-  See [Concurrency and scope limitations](docs/concurrency.md).
-
-
 ## License
 
 CUDAManagedHeap is distributed under the MIT-style license in

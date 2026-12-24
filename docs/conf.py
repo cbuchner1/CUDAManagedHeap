@@ -10,8 +10,8 @@ DOXYGEN_XML = ROOT / "build" / "docs" / "doxygen" / "xml"
 project = "CUDAManagedHeap"
 author = "Christian Buchner"
 copyright = "2026, Christian Buchner"
-version = "0.7.1"
-release = "0.7.1"
+version = "0.7.2"
+release = "0.7.2"
 
 extensions = [
     "myst_parser",
@@ -40,6 +40,6 @@ myst_heading_anchors = 3
 myst_enable_extensions = ["colon_fence", "deflist"]
 
 html_theme = "furo"
-html_title = "CUDAManagedHeap 0.7.1 documentation"
+html_title = "CUDAManagedHeap 0.7.2 documentation"
 html_baseurl = "https://cbuchner1.github.io/CUDAManagedHeap/"
 html_static_path = []

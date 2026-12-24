@@ -1,7 +1,7 @@
 Change Log / Release Log for CUDAManagedHeap
 ============================================
 
-**Unreleased**
+**Version 0.7.2 — 2026-12-24**
 
 - Fix high-contention page-based allocation/free hangs. Add explicit
   per-iteration warp synchronization to the `warp_serial` page allocator loop
@@ -9,6 +9,8 @@ Change Log / Release Log for CUDAManagedHeap
   ticket lock with backoff.
 - Add `ManagedHeapTest.PageBasedHighContentionAllocFree`, which exercises two
   live page-sized allocations per thread at full occupancy.
+- Remove two obsolete future-work notes from the README.
+- Document the relationship between CUDAManagedHeap and the CUDA device heap.
 
 **Version 0.7.1 — 2026-12-21**
 

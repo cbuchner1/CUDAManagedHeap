@@ -65,6 +65,33 @@ physical-allocation promise. CUDA VMM (`cuMemAddressReserve`/`cuMemMap`) can
 provide a strict reserve-then-map discipline, but is pinned memory rather than
 managed memory.
 
+## Relationship to the CUDA device heap
+
+CUDAManagedHeap and the CUDA runtime's device heap both provide a device-side
+allocation service, but they are built around different ownership models. The
+comparison below is conceptual; CUDAManagedHeap does not depend on or reproduce
+CUDA driver heap internals.
+
+| Aspect | CUDA device heap | CUDAManagedHeap |
+|---|---|---|
+| Storage | Device memory associated with a CUDA context | Managed memory usable from host and device |
+| Host access | Allocations are device storage; host code does not treat them as ordinary host-accessible objects | Host code can read and write allocations and can allocate and free them |
+| Allocation ownership | Device-side allocation and free through a per-context service | Host and device can allocate and free through the same managed heap; `Object`, arrays, smart pointers, and STL allocators use this path |
+| Capacity | A per-context limit; not a growable shared arena | An initial active size plus a configurable upper bound, growing with the managed arena |
+| Synchronization | Allocator synchronization is local to device-side use | Allocator metadata is shared between host and device, so it uses system-scope atomics and fences |
+| Design emphasis | General-purpose device allocation | Many small, concurrent allocations through page/chunk allocation, page hashing, and warp coalescing; larger requests use page-based allocation |
+| Typical role | Device-private temporary or persistent data | Data and objects that cross the host/device boundary |
+
+The practical consequence is not that either allocator is universally faster.
+A device-only temporary may be simpler and cheaper to manage on the CUDA device
+heap because it does not need host/device coherence. Data that must be
+allocated, accessed, or owned by both host and device is outside the CUDA
+device heap's allocation model; CUDAManagedHeap is designed for that case.
+
+Host/device support is not free: system-scope synchronization and managed
+memory placement are part of CUDAManagedHeap's design. That tradeoff is
+intentional.
+
 ---
 
 [Back to README](https://github.com/cbuchner1/CUDAManagedHeap/blob/master/README.md)

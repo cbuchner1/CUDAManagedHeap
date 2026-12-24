@@ -2,7 +2,8 @@
 
 - [Heap configuration](heap-configuration.md) — page size, minimum chunk size,
   alignment, pool constraints.
-- [Arena internals](arena-internals.md) — growth, lazy metadata, page state.
+- [Arena internals](arena-internals.md) — growth, lazy metadata, page state,
+  and relationship to the CUDA device heap.
 - [Testing](testing.md) — presets, CTest, resource controls, sanitizer.
 - [CMake integration](cmake-integration.md) — installed targets, helpers,
   package use.
