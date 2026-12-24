@@ -594,8 +594,19 @@ if(CMH_COMPUTE_SANITIZER)
       ${_cmh_sanitizer_commands}
       DEPENDS ${CU_MANAGED_TEST_TARGETS}
       USES_TERMINAL VERBATIM)
+  set(_cmh_racecheck_commands)
+  foreach(_cmh_test IN LISTS CU_MANAGED_TEST_TARGETS)
+    list(APPEND _cmh_racecheck_commands
+        COMMAND "${CMH_COMPUTE_SANITIZER}" --tool racecheck
+                --racecheck-report hazard --error-exitcode=99
+                "$<TARGET_FILE:${_cmh_test}>" --gtest_color=no)
+  endforeach()
+  add_custom_target(cu_managed_check_racecheck
+      ${_cmh_racecheck_commands}
+      DEPENDS ${CU_MANAGED_TEST_TARGETS}
+      USES_TERMINAL VERBATIM)
 else()
   message(STATUS
-      "compute-sanitizer not found; cu_managed_check_sanitizers target is unavailable")
+      "compute-sanitizer not found; cu_managed sanitizer targets are unavailable")
 endif()
 endif()

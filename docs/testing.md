@@ -94,6 +94,16 @@ The target is opt-in and not part of the default CTest run; a complete memcheck
 run is much slower than the normal suite. If the stress tier is enabled, its
 binary is included as well.
 
+A matching `cu_managed_check_racecheck` target runs the same binaries under
+`compute-sanitizer --tool racecheck --racecheck-report hazard`:
+
+```sh
+cmake --build --preset nvcc --target cu_managed_check_racecheck
+```
+
+Racecheck is primarily a shared-memory hazard check; it is complementary to the
+host/device stress tests and is not a replacement for them.
+
 ## CMake options and dependencies
 
 When CUDAManagedHeap is the top-level project, tests and examples are
