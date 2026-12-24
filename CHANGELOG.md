@@ -1,7 +1,7 @@
 Change Log / Release Log for CUDAManagedHeap
 ============================================
 
-**Unreleased**
+**Version 0.7.3 — 2026-12-24**
 
 - Replace the allocator's shared-memory warp-coalescing metadata with warp
   ballot/shuffle primitives. The coalesced allocation size and per-lane offsets
@@ -9,6 +9,12 @@ Change Log / Release Log for CUDAManagedHeap
   with `__shfl_sync`; the shared-memory `warp_sizecounter`/`warp_res` arrays are
   gone. This removes the shared-memory racecheck warnings in
   `alloc_internal_coalesced`, including the partial-warp path.
+- Add the opt-in `cu_managed_check_racecheck` CMake target for running the
+  managed-heap test binaries under compute-sanitizer racecheck.
+- Add the opt-in `cu_managed_check_cpu_memcheck` CMake target for running
+  CPU-oriented test binaries under Valgrind memcheck.
+- Add the opt-in `CUDAMANAGEDHEAP_ENABLE_CPU_SANITIZERS` build option for
+  AddressSanitizer/UndefinedBehaviorSanitizer CPU-only test builds.
 
 **Version 0.7.2 — 2026-12-24**
 

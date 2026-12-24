@@ -33,7 +33,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CUDA_STANDARD 20)
 set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 
-project(cudamanagedheap VERSION 0.7.2 LANGUAGES CUDA CXX)
+project(cudamanagedheap VERSION 0.7.3 LANGUAGES CUDA CXX)
 
 find_package(CUDAToolkit REQUIRED)
 
@@ -171,6 +171,8 @@ option(CUDAMANAGEDHEAP_BUILD_EXAMPLES
     "Build CUDAManagedHeap examples" ON)
 option(CUDAMANAGEDHEAP_BUILD_STRESS_TESTS
     "Build long-running concurrency stress tests" OFF)
+option(CUDAMANAGEDHEAP_ENABLE_CPU_SANITIZERS
+    "Build CPU-oriented host test targets with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 
 if(CUDAMANAGEDHEAP_BUILD_TESTS AND
    CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
@@ -608,5 +610,56 @@ if(CMH_COMPUTE_SANITIZER)
 else()
   message(STATUS
       "compute-sanitizer not found; cu_managed sanitizer targets are unavailable")
+endif()
+
+# Opt-in Valgrind memcheck targets for CPU-only test executables.
+find_program(CMH_VALGRIND_EXECUTABLE NAMES valgrind)
+set(_cmh_cpu_memcheck_targets)
+foreach(_cmh_test test_host_api test_stl_allocator_cpu test_raw_array_alignment
+                   cu_managed_host_smoke)
+  if(TARGET ${_cmh_test})
+    list(APPEND _cmh_cpu_memcheck_targets ${_cmh_test})
+  endif()
+endforeach()
+if(CMH_VALGRIND_EXECUTABLE AND _cmh_cpu_memcheck_targets)
+  set(_cmh_cpu_memcheck_commands)
+  foreach(_cmh_test IN LISTS _cmh_cpu_memcheck_targets)
+    list(APPEND _cmh_cpu_memcheck_commands
+        COMMAND "${CMH_VALGRIND_EXECUTABLE}" --tool=memcheck
+                --leak-check=full --errors-for-leak-kinds=definite
+                --error-exitcode=99 "$<TARGET_FILE:${_cmh_test}>"
+                --gtest_color=no)
+  endforeach()
+  add_custom_target(cu_managed_check_cpu_memcheck
+      ${_cmh_cpu_memcheck_commands}
+      DEPENDS ${_cmh_cpu_memcheck_targets}
+      USES_TERMINAL VERBATIM)
+else()
+  message(STATUS
+      "Valgrind or CPU-only test targets not found; cu_managed_check_cpu_memcheck target is unavailable")
+endif()
+
+if(CUDAMANAGEDHEAP_ENABLE_CPU_SANITIZERS)
+  if(NOT CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    message(FATAL_ERROR
+        "CUDAMANAGEDHEAP_ENABLE_CPU_SANITIZERS requires GCC or Clang.")
+  endif()
+  set(_cmh_cpu_sanitize_targets)
+  foreach(_cmh_test test_host_api test_stl_allocator_cpu test_raw_array_alignment
+                     cu_managed_host_smoke)
+    if(TARGET ${_cmh_test})
+      list(APPEND _cmh_cpu_sanitize_targets ${_cmh_test})
+    endif()
+  endforeach()
+  foreach(_cmh_test IN LISTS _cmh_cpu_sanitize_targets)
+    target_compile_options(${_cmh_test} PRIVATE
+        -fsanitize=address,undefined -fno-omit-frame-pointer
+        -fno-sanitize-recover=undefined)
+    target_link_options(${_cmh_test} PRIVATE -fsanitize=address,undefined)
+  endforeach()
+  if(_cmh_cpu_sanitize_targets)
+    message(STATUS
+        "CUDAManagedHeap: CPU sanitizers enabled for ${_cmh_cpu_sanitize_targets}")
+  endif()
 endif()
 endif()

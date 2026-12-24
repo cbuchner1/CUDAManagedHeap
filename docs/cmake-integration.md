@@ -12,7 +12,7 @@ Use it from a parent project:
 
 ```cmake
 add_subdirectory(external/CUDAManagedHeap)
-# or: find_package(cu_managed 0.7.2 EXACT CONFIG REQUIRED)
+# or: find_package(cu_managed 0.7.3 EXACT CONFIG REQUIRED)
 ```
 
 When added as a subdirectory, CUDAManagedHeap does not build its tests or
@@ -206,7 +206,7 @@ For a target that must build without the CUDA toolkit, the standalone
 `cu_managed_host` package provides `cu_managed_host::host_only`:
 
 ```cmake
-find_package(cu_managed_host 0.7.2 EXACT CONFIG REQUIRED)
+find_package(cu_managed_host 0.7.3 EXACT CONFIG REQUIRED)
 target_link_libraries(my_host_app PRIVATE cu_managed_host::host_only)
 ```
 
@@ -237,7 +237,7 @@ and application headers are intentionally absent), the
 ```sh
 cmake --install build/nvcc --prefix /path/to/prefix
 # then:
-find_package(cu_managed 0.7.2 EXACT CONFIG REQUIRED)
+find_package(cu_managed 0.7.3 EXACT CONFIG REQUIRED)
 ```
 
 The install tree contains `include/cu_managed/` (library headers),
@@ -252,10 +252,10 @@ Consumers should request the exact release they were built against.
 For side-by-side installations, configure with
 `-DCUDAMANAGEDHEAP_VERSIONED_INSTALL=ON`. Headers and package directories are
 then installed under version-specific paths such as
-`include/cu_managed-0.7.2/`,
-`include/cu_managed_application-0.7.2/`,
-`include/cu_managed_host-0.7.2/`, and `lib/cmake/cu_managed-0.7.2/` (and
-`lib/cmake/cu_managed_host-0.7.2/`). Set `CMAKE_PREFIX_PATH` to the chosen
+`include/cu_managed-0.7.3/`,
+`include/cu_managed_application-0.7.3/`,
+`include/cu_managed_host-0.7.3/`, and `lib/cmake/cu_managed-0.7.3/` (and
+`lib/cmake/cu_managed_host-0.7.3/`). Set `CMAKE_PREFIX_PATH` to the chosen
 prefix. Two versions must not be linked into the same target/device link:
 their CMake target names are intentionally the same. Use separate build trees
 or one selected version per build.

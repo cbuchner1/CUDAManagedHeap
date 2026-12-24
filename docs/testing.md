@@ -104,6 +104,38 @@ cmake --build --preset nvcc --target cu_managed_check_racecheck
 Racecheck is primarily a shared-memory hazard check; it is complementary to the
 host/device stress tests and is not a replacement for them.
 
+## CPU compiler sanitizers
+
+For a separate host-only AddressSanitizer/UndefinedBehaviorSanitizer build,
+configure with `CUDAMANAGEDHEAP_ENABLE_CPU_SANITIZERS=ON`. In the standalone
+host-only package this instruments the CPU smoke test:
+
+```sh
+cmake -S host -B build/host-sanitize \
+  -DCUDAMANAGEDHEAP_ENABLE_CPU_SANITIZERS=ON
+cmake --build build/host-sanitize
+ctest --test-dir build/host-sanitize
+```
+
+In the top-level CUDA build the option instruments the CPU-oriented host test
+targets (`test_host_api`, `test_stl_allocator_cpu`, `test_raw_array_alignment`).
+It requires GCC or Clang and is distinct from the run-time Valgrind memcheck
+target below and the CUDA compute-sanitizer targets.
+
+## CPU Valgrind tier
+
+For CPU-only host coverage, when `valgrind` is available CMake defines an
+opt-in target that runs the host test binaries under Valgrind memcheck:
+
+```sh
+cmake --build --preset nvcc --target cu_managed_check_cpu_memcheck
+```
+
+In the top-level CUDA build it covers the CPU-oriented host test targets; in
+the standalone host-only package build it covers `cu_managed_host_smoke`. The
+target fails on definite leaks or memory errors and is not part of the default
+CTest run.
+
 ## CMake options and dependencies
 
 When CUDAManagedHeap is the top-level project, tests and examples are

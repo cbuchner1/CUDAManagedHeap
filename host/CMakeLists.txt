@@ -4,13 +4,15 @@
 
 cmake_minimum_required(VERSION 3.20)
 
-project(cu_managed_host VERSION 0.7.2 LANGUAGES CXX)
+project(cu_managed_host VERSION 0.7.3 LANGUAGES CXX)
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
 option(CUDAMANAGEDHEAP_VERSIONED_INSTALL
     "Install headers and CMake packages under versioned directories" OFF)
+option(CUDAMANAGEDHEAP_ENABLE_CPU_SANITIZERS
+    "Build host-only C++ targets with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 if(CUDAMANAGEDHEAP_VERSIONED_INSTALL)
     set(CMH_INSTALL_VERSION_SUFFIX "-${PROJECT_VERSION}")
 else()
@@ -98,4 +100,29 @@ if(CUDAMANAGEDHEAP_HOST_ONLY_BUILD_TESTS AND
     add_executable(cu_managed_host_smoke tests/host_smoke.cpp)
     target_link_libraries(cu_managed_host_smoke PRIVATE cu_managed_host_only)
     add_test(NAME cu_managed_host_smoke COMMAND cu_managed_host_smoke)
+    if(CUDAMANAGEDHEAP_ENABLE_CPU_SANITIZERS)
+      if(NOT CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        message(FATAL_ERROR
+            "CUDAMANAGEDHEAP_ENABLE_CPU_SANITIZERS requires GCC or Clang.")
+      endif()
+      target_compile_options(cu_managed_host_smoke PRIVATE
+          -fsanitize=address,undefined -fno-omit-frame-pointer
+          -fno-sanitize-recover=undefined)
+      target_link_options(cu_managed_host_smoke PRIVATE
+          -fsanitize=address,undefined)
+      message(STATUS
+          "CUDAManagedHeap host: CPU sanitizers enabled for cu_managed_host_smoke")
+    endif()
+    find_program(CMH_VALGRIND_EXECUTABLE NAMES valgrind)
+    if(CMH_VALGRIND_EXECUTABLE)
+      add_custom_target(cu_managed_check_cpu_memcheck
+          COMMAND "${CMH_VALGRIND_EXECUTABLE}" --tool=memcheck
+                  --leak-check=full --errors-for-leak-kinds=definite
+                  --error-exitcode=99 "$<TARGET_FILE:cu_managed_host_smoke>"
+          DEPENDS cu_managed_host_smoke
+          USES_TERMINAL VERBATIM)
+    else()
+      message(STATUS
+          "Valgrind not found; cu_managed_check_cpu_memcheck target is unavailable")
+    endif()
 endif()
