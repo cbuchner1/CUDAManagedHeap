@@ -1041,6 +1041,67 @@ TEST_F(ManagedHeapTest, RandomChurnOnDevice)
     cudaFree(d_error);
 }
 
+__global__ void PageBasedContentionKernel(heap_t* heap, uint32_t bytes,
+                                         uint32_t count, uint32_t* failures)
+{
+    const uint32_t stride = gridDim.x * blockDim.x;
+    for (uint32_t idx = threadIdx.x + blockIdx.x * blockDim.x; idx < count;
+         idx += stride)
+    {
+        void* first = heap->alloc(bytes);
+        void* second = heap->alloc(bytes);
+        if (!first || !second)
+        {
+            atomicAdd(failures, 1u);
+            if (first) heap->dealloc(first);
+            if (second) heap->dealloc(second);
+            continue;
+        }
+        static_cast<unsigned char*>(first)[0] = static_cast<unsigned char>(idx);
+        static_cast<unsigned char*>(second)[0] =
+            static_cast<unsigned char>(idx ^ 0x5Au);
+        heap->dealloc(second);
+        heap->dealloc(first);
+    }
+}
+
+TEST_F(ManagedHeapTest, PageBasedHighContentionAllocFree)
+{
+    cudaDeviceProp prop{};
+    ASSERT_EQ(cudaGetDeviceProperties(&prop, 0), cudaSuccess);
+
+    const uint32_t pageBytes = heap_t::_pagesize;
+    if (pageBytes > 32768u)
+        GTEST_SKIP() << "Skipping large page configuration to bound test memory";
+
+    const uint32_t grid = static_cast<uint32_t>(
+        std::max(1, prop.multiProcessorCount * 2));
+    const uint32_t block = 96u;
+    const uint32_t count = grid * block;
+    const size_t neededPages = 2ull * static_cast<size_t>(count);
+    const size_t heapSize =
+        neededPages * (static_cast<size_t>(pageBytes) + 128ull) + 1024ull * 1024ull;
+
+    size_t freeBytes = 0, totalBytes = 0;
+    ASSERT_EQ(cudaMemGetInfo(&freeBytes, &totalBytes), cudaSuccess);
+    if (heapSize + 64ull * 1024ull * 1024ull > freeBytes)
+        GTEST_SKIP() << "Not enough free device memory for high-contention page test";
+
+    std::unique_ptr<heap_t> heap(heap_t::create(heapSize));
+    uint32_t* failures = nullptr;
+    ASSERT_EQ(cudaMalloc(&failures, sizeof(uint32_t)), cudaSuccess);
+    ASSERT_EQ(cudaMemset(failures, 0, sizeof(uint32_t)), cudaSuccess);
+
+    PageBasedContentionKernel<<<grid, block>>>(heap.get(), pageBytes, count, failures);
+    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+
+    uint32_t hostFailures = 0;
+    ASSERT_EQ(cudaMemcpy(&hostFailures, failures, sizeof(uint32_t),
+                         cudaMemcpyDeviceToHost), cudaSuccess);
+    EXPECT_EQ(hostFailures, 0u);
+    cudaFree(failures);
+}
+
 TEST_F(ManagedHeapTest, ConcurrentLargeAllocations)
 {
     const size_t initial = theHeap_ph->getAvailableBytes();

@@ -298,6 +298,8 @@ namespace cu_managed
     uint _growlock;
     size_t _memsize;
     uint _pagebasedMutex;
+    uint _pagebasedNextTicket;
+    uint _pagebasedServing;
     uint _firstFreePageBased;
     uint _firstfreeblock;
     void *_pool;
@@ -858,8 +860,19 @@ namespace cu_managed
      */
     __host__ __device__ void* allocPageBasedSingle(std::size_t bytes)
     {
-      //acquire mutex
-      while(SWatomicExch(&_pagebasedMutex,1u) != 0);
+      // Fair ticket lock: under full occupancy a plain test-and-set spinlock
+      // can starve a waiter indefinitely. Tickets preserve FIFO service.
+      const uint ticket = SWatomicAdd(&_pagebasedNextTicket, 1u);
+      uint spins = 0;
+      while(SWatomicLoad(&_pagebasedServing) != ticket)
+      {
+#if defined(__CUDA_ARCH__)
+        __nanosleep(spins < 8 ? (1u << spins) : 1024u);
+#else
+        std::this_thread::yield();
+#endif
+        ++spins;
+      }
       //search for free spot from the back
       uint active = activePages();
       uint spage = SWatomicLoad(&_firstFreePageBased);
@@ -870,8 +883,8 @@ namespace cu_managed
         //also check the rest of the pages
           res = allocPageBasedSingleRegion(active - 1, spage, bytes);
 
-      //free mutex
-      SWatomicExch(&_pagebasedMutex,0u);
+      // Release the ticket lock.
+      SWatomicAdd(&_pagebasedServing, 1u);
       return res;
     }
     /**
@@ -1181,6 +1194,8 @@ namespace cu_managed
         _regions = regions;
         _firstfreeblock = 0;
         _pagebasedMutex = 0;
+        _pagebasedNextTicket = 0;
+        _pagebasedServing = 0;
         _firstFreePageBased = initialpages-1;
         _pool = memory;
 

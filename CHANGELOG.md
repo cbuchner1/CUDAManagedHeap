@@ -1,6 +1,15 @@
 Change Log / Release Log for CUDAManagedHeap
 ============================================
 
+**Unreleased**
+
+- Fix high-contention page-based allocation/free hangs. Add explicit
+  per-iteration warp synchronization to the `warp_serial` page allocator loop
+  and replace the unfair page-allocation test-and-set spinlock with a FIFO
+  ticket lock with backoff.
+- Add `ManagedHeapTest.PageBasedHighContentionAllocFree`, which exercises two
+  live page-sized allocations per thread at full occupancy.
+
 **Version 0.7.1 — 2026-12-21**
 
 - Fix the nvcc host-pass link failure caused by using the CUDA device builtin

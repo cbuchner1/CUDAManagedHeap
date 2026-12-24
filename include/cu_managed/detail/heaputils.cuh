@@ -158,7 +158,7 @@ inline int __popc(unsigned int x){ return __builtin_popcount(x); }
             __local_id = __popc(__lanemask & __mask),  \
             __active = 0;                              \
        __active < __num;                               \
-       ++__active)                                     \
+       ++__active, __syncwarp(__mask))                 \
     if (__active == __local_id)
 #endif
 
